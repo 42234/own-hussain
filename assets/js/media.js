@@ -34,7 +34,61 @@
     return { bucket: decodeURIComponent(match[1]), path: decodeURIComponent(match[2]) };
   }
 
+  async function adminAccessToken() {
+    if (!SB || !SB.auth) return null;
+    try {
+      const { data } = await SB.auth.getSession();
+      return data && data.session ? data.session.access_token : null;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  async function imagekitPut(file, kind) {
+    const accessToken = await adminAccessToken();
+    if (!accessToken) throw new Error('No admin session');
+
+    const authRes = await fetch('/api/imagekit-auth', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}` }
+    });
+    if (!authRes.ok) throw new Error('ImageKit auth unavailable');
+    const auth = await authRes.json();
+
+    let fileName = safeName(file.name);
+    if (!/\.[a-z0-9]+$/i.test(fileName)) fileName += '.' + extensionFor(file);
+
+    const form = new FormData();
+    form.append('file', file);
+    form.append('fileName', fileName);
+    form.append('publicKey', auth.publicKey);
+    form.append('token', auth.token);
+    form.append('expire', String(auth.expire));
+    form.append('signature', auth.signature);
+    form.append('folder', kind === 'video' ? '/products/videos' : '/products/images');
+    form.append('useUniqueFileName', 'true');
+
+    const uploadRes = await fetch('https://upload.imagekit.io/api/v1/files/upload', {
+      method: 'POST',
+      body: form
+    });
+    if (!uploadRes.ok) throw new Error('ImageKit upload failed');
+    const data = await uploadRes.json();
+    if (!data.url) throw new Error('ImageKit returned no URL');
+    if (!data.fileId) return data.url;
+    const separator = data.url.indexOf('?') === -1 ? '?' : '&';
+    return data.url + separator + 'ik_fileId=' + encodeURIComponent(data.fileId);
+  }
+
   async function cloudPut(file, kind, scope) {
+    if (scope !== 'review') {
+      try {
+        return await imagekitPut(file, kind);
+      } catch (err) {
+        console.warn('ImageKit unavailable; falling back to Supabase Storage.', err);
+      }
+    }
+
     const bucket = scope === 'review' ? BUCKET_REVIEW : BUCKET_PRODUCT;
     const folder = kind === 'video' ? 'videos' : 'images';
     let base = safeName(file.name);
@@ -112,6 +166,23 @@
 
   async function remove(id) {
     if (!id) return;
+    const ikMatch = String(id).match(/[?&]ik_fileId=([^&]+)/);
+    if (ikMatch) {
+      const accessToken = await adminAccessToken();
+      if (accessToken) {
+        try {
+          await fetch('/api/imagekit-delete', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${accessToken}`
+            },
+            body: JSON.stringify({ fileId: decodeURIComponent(ikMatch[1]) })
+          });
+        } catch (err) {}
+      }
+      return;
+    }
     if (isRemote(id)) {
       const info = storagePathFromUrl(id);
       if (!info || !SB) return;

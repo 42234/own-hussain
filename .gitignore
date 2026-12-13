@@ -1,0 +1,14 @@
+# Local secrets - never commit
+.env
+.env.*
+!.env.example
+
+# Vercel local state
+.vercel
+
+# Dependencies
+node_modules/
+
+# OS junk
+.DS_Store
+Thumbs.db

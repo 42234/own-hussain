@@ -46,6 +46,14 @@ create table if not exists public.reviews (
 create index if not exists reviews_product_id_idx on public.reviews(product_id);
 create index if not exists reviews_created_at_idx on public.reviews(created_at desc);
 
+-- Input limits (protect the free tier from oversized/spam payloads) ----
+alter table public.reviews drop constraint if exists reviews_name_len;
+alter table public.reviews add constraint reviews_name_len check (char_length(name) between 1 and 80) not valid;
+alter table public.reviews drop constraint if exists reviews_text_len;
+alter table public.reviews add constraint reviews_text_len check (char_length(text) <= 4000) not valid;
+alter table public.reviews drop constraint if exists reviews_images_len;
+alter table public.reviews add constraint reviews_images_len check (coalesce(array_length(images, 1), 0) <= 20) not valid;
+
 -- Review likes (one row per reviewer device) ------------------
 create table if not exists public.review_likes (
   review_id text not null references public.reviews(id) on delete cascade,
@@ -53,6 +61,21 @@ create table if not exists public.review_likes (
   created_at timestamptz not null default now(),
   primary key (review_id, client_id)
 );
+alter table public.review_likes drop constraint if exists review_likes_client_len;
+alter table public.review_likes add constraint review_likes_client_len check (char_length(client_id) between 8 and 64) not valid;
+
+-- Admin check -------------------------------------------------
+-- Keep this email in sync with the ADMIN_EMAIL Vercel env var.
+create or replace function public.is_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce(auth.jwt() ->> 'email', '') = 'hirahussain@gmail.com';
+$$;
+grant execute on function public.is_admin() to anon, authenticated;
 
 -- Row Level Security -----------------------------------------
 alter table public.products enable row level security;
@@ -62,22 +85,22 @@ alter table public.review_likes enable row level security;
 drop policy if exists "products read" on public.products;
 create policy "products read" on public.products for select using (true);
 drop policy if exists "products insert admin" on public.products;
-create policy "products insert admin" on public.products for insert to authenticated with check (true);
+create policy "products insert admin" on public.products for insert to authenticated with check (public.is_admin());
 drop policy if exists "products update admin" on public.products;
-create policy "products update admin" on public.products for update to authenticated using (true) with check (true);
+create policy "products update admin" on public.products for update to authenticated using (public.is_admin()) with check (public.is_admin());
 drop policy if exists "products delete admin" on public.products;
-create policy "products delete admin" on public.products for delete to authenticated using (true);
+create policy "products delete admin" on public.products for delete to authenticated using (public.is_admin());
 
 drop policy if exists "reviews read" on public.reviews;
 create policy "reviews read" on public.reviews for select using (true);
 drop policy if exists "reviews insert anon" on public.reviews;
 create policy "reviews insert anon" on public.reviews for insert to anon with check (verified = false and likes = 0);
 drop policy if exists "reviews insert auth" on public.reviews;
-create policy "reviews insert auth" on public.reviews for insert to authenticated with check (true);
+create policy "reviews insert auth" on public.reviews for insert to authenticated with check (public.is_admin());
 drop policy if exists "reviews update admin" on public.reviews;
-create policy "reviews update admin" on public.reviews for update to authenticated using (true) with check (true);
+create policy "reviews update admin" on public.reviews for update to authenticated using (public.is_admin()) with check (public.is_admin());
 drop policy if exists "reviews delete admin" on public.reviews;
-create policy "reviews delete admin" on public.reviews for delete to authenticated using (true);
+create policy "reviews delete admin" on public.reviews for delete to authenticated using (public.is_admin());
 
 -- Atomic like toggle -----------------------------------------
 create or replace function public.toggle_review_like(p_review_id text, p_client_id text)
@@ -132,18 +155,18 @@ set public = excluded.public,
 drop policy if exists "product media read" on storage.objects;
 create policy "product media read" on storage.objects for select using (bucket_id = 'product-media');
 drop policy if exists "product media upload" on storage.objects;
-create policy "product media upload" on storage.objects for insert to authenticated with check (bucket_id = 'product-media');
+create policy "product media upload" on storage.objects for insert to authenticated with check (bucket_id = 'product-media' and public.is_admin());
 drop policy if exists "product media update" on storage.objects;
-create policy "product media update" on storage.objects for update to authenticated using (bucket_id = 'product-media') with check (bucket_id = 'product-media');
+create policy "product media update" on storage.objects for update to authenticated using (bucket_id = 'product-media' and public.is_admin()) with check (bucket_id = 'product-media' and public.is_admin());
 drop policy if exists "product media delete" on storage.objects;
-create policy "product media delete" on storage.objects for delete to authenticated using (bucket_id = 'product-media');
+create policy "product media delete" on storage.objects for delete to authenticated using (bucket_id = 'product-media' and public.is_admin());
 
 drop policy if exists "review media read" on storage.objects;
 create policy "review media read" on storage.objects for select using (bucket_id = 'review-media');
 drop policy if exists "review media upload" on storage.objects;
 create policy "review media upload" on storage.objects for insert to anon, authenticated with check (bucket_id = 'review-media');
 drop policy if exists "review media delete" on storage.objects;
-create policy "review media delete" on storage.objects for delete to authenticated using (bucket_id = 'review-media');
+create policy "review media delete" on storage.objects for delete to authenticated using (bucket_id = 'review-media' and public.is_admin());
 
 -- Admin account ----------------------------------------------
 -- Confirms the existing account. If this updates 0 rows, create the user in

@@ -16,7 +16,12 @@
   };
 
   const $ = (sel, ctx = document) => ctx.querySelector(sel);
-  const currentPage = () => location.pathname.split('/').pop() || 'admin.html';
+  const currentPage = () => {
+    const file = location.pathname.split('/').pop() || '';
+    if (!file) return 'admin.html';
+    if (/\.html$/i.test(file)) return file;
+    return file + '.html';
+  };
   const getProducts = () => window.CATALOG.getProducts();
 
   const NAV = [
