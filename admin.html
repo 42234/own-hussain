@@ -26,21 +26,20 @@
       <form id="loginForm">
         <div class="field">
           <label for="adminName">Full name</label>
-          <input class="input" id="adminName" type="text" placeholder="Admin" required>
+          <input class="input" id="adminName" type="text" placeholder="Admin">
         </div>
         <div class="field">
           <label for="adminEmail">Email</label>
-          <input class="input" id="adminEmail" type="email" placeholder="admin@stylepoint.com" required>
+          <input class="input" id="adminEmail" type="email" placeholder="you@example.com" required>
         </div>
         <div class="field">
           <label for="adminPassword">Password</label>
-          <input class="input" id="adminPassword" type="password" placeholder="Admin@12345" required>
+          <input class="input" id="adminPassword" type="password" placeholder="Your password" required>
         </div>
         <button class="btn btn-primary btn-block btn-lg" type="submit" id="signInBtn">Sign in</button>
       </form>
       <div class="auth-hint">
-        Demo credentials
-        <code>admin@stylepoint.com &nbsp;·&nbsp; Admin@12345</code>
+        Secure admin access via Supabase Auth
       </div>
     </div>
   </div>
@@ -146,6 +145,8 @@
     </div>
   </div>
 
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="assets/js/config.js"></script>
   <script src="assets/js/data.js"></script>
   <script src="assets/js/media.js"></script>
   <script src="assets/js/ui.js"></script>
@@ -317,12 +318,17 @@
           ADMIN.download('stylepoint-products.csv', csv, 'text/csv;charset=utf-8');
           UI.toast('CSV exported.', 'success');
         });
-        if (resetBtn) resetBtn.addEventListener('click', () => {
+        if (resetBtn) resetBtn.addEventListener('click', async () => {
           if (!confirm('Reset all demo products and reviews to defaults?')) return;
-          window.CATALOG.resetProducts();
-          localStorage.removeItem('neon_reviews');
-          renderAll();
-          ADMIN.notify('Demo data restored.', 'info');
+          try {
+            await window.CATALOG.resetProducts();
+            localStorage.removeItem('neon_reviews');
+            renderAll();
+            ADMIN.notify('Demo data restored.', 'info');
+          } catch (err) {
+            console.error(err);
+            UI.toast('Could not reset cloud data. Please try again.', 'error');
+          }
         });
       }
 

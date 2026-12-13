@@ -142,7 +142,7 @@
                 <div class="media-grid" id="imagePreview"></div>
               </div>
               <div class="field full">
-                <label>Product video <span class="field-hint">Up to 300 MB · any format</span></label>
+                <label>Product video <span class="field-hint">Up to 50 MB · any format</span></label>
                 <div class="media-drop" id="videoDrop">
                   <input id="pVideo" type="file" accept="video/*,.mp4,.webm,.ogv,.mov,.m4v,.avi,.mkv,.3gp,.flv,.wmv" hidden>
                   <button class="btn btn-ghost" type="button" id="videoPickBtn">
@@ -172,6 +172,8 @@
     </div>
   </div>
 
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="assets/js/config.js"></script>
   <script src="assets/js/data.js"></script>
   <script src="assets/js/media.js"></script>
   <script src="assets/js/compress.js"></script>
@@ -282,7 +284,7 @@
               </div>`;
             UI.hydrateMedia(vidWrap);
           } else {
-            vidWrap.innerHTML = '<p class="media-empty">No video yet. Upload one up to 300 MB.</p>';
+            vidWrap.innerHTML = '<p class="media-empty">No video yet. Upload one up to 50 MB.</p>';
           }
         }
       }
@@ -313,7 +315,7 @@
         e.target.value = '';
         if (!file) return;
         if (!isVideoFile(file)) { UI.toast('Please choose a video file.', 'error'); return; }
-        if (file.size > MEDIA.VIDEO_LIMIT) { UI.toast('Video must be 300 MB or smaller.', 'error'); return; }
+        if (file.size > MEDIA.VIDEO_LIMIT) { UI.toast('Video must be 50 MB or smaller.', 'error'); return; }
         if (pendingVideo) URL.revokeObjectURL(pendingVideo.url);
         pendingVideo = { file, url: URL.createObjectURL(file) };
         renderMedia();
@@ -409,14 +411,18 @@
         btn.disabled = true;
         btn.textContent = 'Saving…';
 
+        const newUploads = [];
         try {
           const imageIds = keptImages.slice();
           for (const item of pendingImages) {
-            imageIds.push(await MEDIA.put(item.file, { kind: 'image' }));
+            const url = await MEDIA.put(item.file, { kind: 'image', scope: 'product' });
+            newUploads.push(url);
+            imageIds.push(url);
           }
           let videoId = keptVideo;
           if (pendingVideo) {
-            videoId = await MEDIA.put(pendingVideo.file, { kind: 'video' });
+            videoId = await MEDIA.put(pendingVideo.file, { kind: 'video', scope: 'product' });
+            newUploads.push(videoId);
             if (keptVideo) removedVideoIds.push(keptVideo);
           }
           const media = {
@@ -445,7 +451,7 @@
             message = `“${data.title}” was published to the store.`;
           }
 
-          window.CATALOG.saveProducts(products);
+          await window.CATALOG.saveProducts(products);
           removedImageIds.forEach((id) => MEDIA.remove(id));
           removedVideoIds.forEach((id) => MEDIA.remove(id));
           clearPendingMedia();
@@ -454,7 +460,8 @@
           location.href = 'admin-products.html';
         } catch (err) {
           console.error(err);
-          UI.toast('Could not save the product media. Please try again.', 'error');
+          newUploads.forEach((url) => MEDIA.remove(url));
+          UI.toast('Could not save the product. Please try again.', 'error');
           btn.disabled = false;
           btn.textContent = label;
         }

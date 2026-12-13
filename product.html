@@ -136,12 +136,15 @@
     <img id="zoomImage" alt="Product zoom">
   </div>
 
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="assets/js/config.js"></script>
   <script src="assets/js/data.js"></script>
   <script src="assets/js/media.js"></script>
   <script src="assets/js/compress.js"></script>
   <script src="assets/js/ui.js"></script>
   <script>
-    document.addEventListener('DOMContentLoaded', () => {
+    document.addEventListener('DOMContentLoaded', async () => {
+      await window.CATALOG.ready();
       const params = new URLSearchParams(location.search);
       const id = params.get('id') || 'p1';
       const product = window.CATALOG.getProduct(id) || window.CATALOG.getProducts()[0];
@@ -474,6 +477,15 @@
         });
       }
 
+      document.addEventListener('review-likes-updated', (e) => {
+        const detail = e.detail || {};
+        if (!detail.id || !reviewListEl) return;
+        const btn = reviewListEl.querySelector(`[data-like-review="${detail.id}"]`);
+        if (!btn) return;
+        const span = btn.querySelector('span');
+        if (span) span.textContent = detail.likes;
+      });
+
       function renderReviewPreview() {
         if (!reviewPreview) return;
         reviewPreview.innerHTML = reviewImages.map((item, i) => `
@@ -538,12 +550,15 @@
         const label = submitBtn ? submitBtn.textContent : 'Post review';
         if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Posting…'; }
 
+        let uploaded = [];
         try {
           const imageIds = [];
           for (const item of reviewImages) {
-            imageIds.push(await window.MEDIA.put(item.file, { kind: 'image' }));
+            const url = await window.MEDIA.put(item.file, { kind: 'image', scope: 'review' });
+            uploaded.push(url);
+            imageIds.push(url);
           }
-          window.CATALOG.addReview({
+          await window.CATALOG.addReview({
             id: 'rv-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7),
             productId: product.id,
             name,
@@ -555,6 +570,7 @@
             images: imageIds,
             likes: 0
           });
+          uploaded = [];
           form.reset();
           clearReviewImages();
           renderReviews();
@@ -562,6 +578,7 @@
           window.UI.toast('Thanks for your review!', 'success');
         } catch (err) {
           console.error(err);
+          uploaded.forEach((url) => window.MEDIA.remove(url));
           window.UI.toast('Could not post your review. Please try again.', 'error');
         } finally {
           if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = label; }

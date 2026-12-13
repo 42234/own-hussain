@@ -122,6 +122,8 @@
     </div>
   </div>
 
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="assets/js/config.js"></script>
   <script src="assets/js/data.js"></script>
   <script src="assets/js/media.js"></script>
   <script src="assets/js/ui.js"></script>
@@ -176,10 +178,16 @@
         UI.hydrateMedia(tbody);
       }
 
-      function deleteProduct(id) {
+      async function deleteProduct(id) {
         const product = window.CATALOG.getProduct(id);
         if (!product || !confirm(`Delete “${product.title}”? This cannot be undone.`)) return;
-        window.CATALOG.saveProducts(ADMIN.getProducts().filter(p => p.id !== id));
+        try {
+          await window.CATALOG.saveProducts(ADMIN.getProducts().filter(p => p.id !== id));
+        } catch (err) {
+          console.error(err);
+          UI.toast('Could not delete from the cloud. Please try again.', 'error');
+          return;
+        }
         if (window.MEDIA) {
           (Array.isArray(product.images) ? product.images : []).forEach((mid) => window.MEDIA.remove(mid));
           if (product.video) window.MEDIA.remove(product.video);

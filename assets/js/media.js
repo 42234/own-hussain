@@ -2,11 +2,53 @@
 (function () {
   const DB_NAME = 'neon_media';
   const STORE = 'media';
+  const CFG = window.STYLEPOINT_CONFIG || {};
+  const SB = window.SB || null;
   const IMAGE_LIMIT = 6;
-  const VIDEO_LIMIT = 300 * 1024 * 1024;
+  const VIDEO_LIMIT = CFG.VIDEO_LIMIT || 300 * 1024 * 1024;
+  const BUCKET_PRODUCT = CFG.MEDIA_BUCKET_PRODUCT || 'product-media';
+  const BUCKET_REVIEW = CFG.MEDIA_BUCKET_REVIEW || 'review-media';
 
   const urlCache = new Map();
   let dbPromise = null;
+
+  const isRemote = (value) => /^(https?:|blob:|data:)/i.test(String(value || ''));
+
+  function safeName(name) {
+    const cleaned = String(name || 'file').toLowerCase()
+      .replace(/[^a-z0-9._-]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    return cleaned.slice(-60) || 'file';
+  }
+
+  function extensionFor(file) {
+    const match = /\.([a-z0-9]+)$/i.exec(file.name || '');
+    if (match) return match[1].toLowerCase();
+    const type = String(file.type || '').split('/')[1] || '';
+    return type.replace(/[^a-z0-9]/gi, '') || 'bin';
+  }
+
+  function storagePathFromUrl(url) {
+    const match = String(url).match(/\/storage\/v1\/object\/(?:public|sign)\/([^/]+)\/([^?]+)/);
+    if (!match) return null;
+    return { bucket: decodeURIComponent(match[1]), path: decodeURIComponent(match[2]) };
+  }
+
+  async function cloudPut(file, kind, scope) {
+    const bucket = scope === 'review' ? BUCKET_REVIEW : BUCKET_PRODUCT;
+    const folder = kind === 'video' ? 'videos' : 'images';
+    let base = safeName(file.name);
+    if (!/\.[a-z0-9]+$/i.test(base)) base += '.' + extensionFor(file);
+    const path = `${folder}/${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}-${base}`;
+    const { error } = await SB.storage.from(bucket).upload(path, file, {
+      cacheControl: '31536000',
+      contentType: file.type || undefined,
+      upsert: false
+    });
+    if (error) throw error;
+    const { data } = SB.storage.from(bucket).getPublicUrl(path);
+    return data.publicUrl;
+  }
 
   function openDB() {
     if (dbPromise) return dbPromise;
@@ -27,9 +69,10 @@
     return openDB().then((db) => db.transaction(STORE, mode).objectStore(STORE));
   }
 
-  function put(file, meta) {
-    const id = 'm_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 9);
+  async function put(file, meta) {
     const kind = (meta && meta.kind) || (file.type && file.type.indexOf('video/') === 0 ? 'video' : 'image');
+    if (SB) return cloudPut(file, kind, meta && meta.scope);
+    const id = 'm_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 9);
     const record = {
       id,
       kind,
@@ -47,7 +90,7 @@
   }
 
   function getRecord(id) {
-    if (!id) return Promise.resolve(null);
+    if (!id || isRemote(id)) return Promise.resolve(null);
     return withStore('readonly').then((store) => new Promise((resolve) => {
       const req = store.get(id);
       req.onsuccess = () => resolve(req.result || null);
@@ -57,6 +100,7 @@
 
   function getURL(id) {
     if (!id) return Promise.resolve('');
+    if (isRemote(id)) return Promise.resolve(id);
     if (urlCache.has(id)) return Promise.resolve(urlCache.get(id));
     return getRecord(id).then((record) => {
       if (!record || !record.blob) return '';
@@ -66,8 +110,14 @@
     });
   }
 
-  function remove(id) {
-    if (!id) return Promise.resolve();
+  async function remove(id) {
+    if (!id) return;
+    if (isRemote(id)) {
+      const info = storagePathFromUrl(id);
+      if (!info || !SB) return;
+      try { await SB.storage.from(info.bucket).remove([info.path]); } catch (e) {}
+      return;
+    }
     if (urlCache.has(id)) {
       URL.revokeObjectURL(urlCache.get(id));
       urlCache.delete(id);

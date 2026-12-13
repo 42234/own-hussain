@@ -48,7 +48,7 @@
     const page = currentPage();
     sidebar.innerHTML = `
       <a class="admin-brand" href="admin.html">
-        <span class="brand-mark">N</span>
+        <span class="brand-mark">S</span>
         <span class="admin-brand-text"><strong>StylePoint</strong><small>Console</small></span>
       </a>
       <nav class="admin-nav" aria-label="Admin navigation">
@@ -69,11 +69,20 @@
     if (shell) shell.style.display = 'none';
   }
 
-  function showDashboard() {
+  async function showDashboard() {
     const auth = $('#authScreen');
     const shell = $('#adminDashboard');
     if (auth) auth.style.display = 'none';
     if (shell) shell.style.display = 'block';
+
+    if (window.CATALOG && window.CATALOG.ready) {
+      try { await window.CATALOG.ready(); } catch (e) {}
+    }
+    let migrated = false;
+    if (window.SB && window.CATALOG && window.CATALOG.migrateIfEmpty) {
+      try { migrated = await window.CATALOG.migrateIfEmpty(); } catch (e) { console.warn(e); }
+    }
+
     injectSidebar();
     const name = sessionStorage.getItem(SESSION_KEY) || 'Admin';
     const nameEl = $('#adminNameDisplay');
@@ -83,11 +92,13 @@
     if (window.ADMIN_PAGE && typeof window.ADMIN_PAGE.init === 'function') {
       try { window.ADMIN_PAGE.init(); } catch (err) { console.error(err); }
     }
+    if (migrated && window.UI) window.UI.toast('Catalog synced to the cloud.', 'success');
     renderNotifications();
     consumeFlash();
   }
 
-  function signOut() {
+  async function signOut() {
+    try { if (window.SB) await window.SB.auth.signOut(); } catch (e) {}
     sessionStorage.removeItem(SESSION_KEY);
     window.UI.toast('Signed out.', 'info');
     showAuth();
@@ -267,19 +278,45 @@
       lockTimer = setInterval(tick, 1000);
     }
 
-    form.addEventListener('submit', (e) => {
+    form.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (Date.now() < lockUntil) return;
       const field = (id) => { const el = $('#' + id); return el ? el.value : ''; };
       const name = field('adminName').trim() || 'Admin';
       const email = field('adminEmail').trim().toLowerCase();
       const password = field('adminPassword');
+      if (!email || !password) { setError('Enter your email and password.'); return; }
+
+      const btn = $('#signInBtn');
+
+      if (window.SB) {
+        if (btn) btn.disabled = true;
+        try {
+          const { data, error } = await window.SB.auth.signInWithPassword({ email, password });
+          if (error) throw error;
+          failedAttempts = 0;
+          if (authError) authError.classList.remove('is-visible');
+          const display = name !== 'Admin'
+            ? name
+            : (data.user && data.user.email ? data.user.email.split('@')[0] : 'Admin');
+          sessionStorage.setItem(SESSION_KEY, display);
+          window.UI.toast(`Welcome back, ${display}!`, 'success');
+          await showDashboard();
+        } catch (err) {
+          failedAttempts++;
+          if (failedAttempts >= 5) startLock();
+          else setError((err && err.message) || 'Invalid email or password.');
+        } finally {
+          if (btn && Date.now() >= lockUntil) btn.disabled = false;
+        }
+        return;
+      }
 
       if (email === DEFAULT_EMAIL && password === DEFAULT_PASSWORD) {
         failedAttempts = 0;
         sessionStorage.setItem(SESSION_KEY, name);
         window.UI.toast(`Welcome back, ${name}!`, 'success');
-        showDashboard();
+        await showDashboard();
       } else {
         failedAttempts++;
         if (failedAttempts >= 5) startLock();
@@ -309,7 +346,29 @@
     bindShell();
     bindNotifications();
     initAuth();
-    if (sessionStorage.getItem(SESSION_KEY)) showDashboard();
-    else showAuth();
+
+    setTimeout(async () => {
+      if (window.SB) {
+        try {
+          const { data } = await window.SB.auth.getSession();
+          if (data && data.session) {
+            const email = data.session.user && data.session.user.email;
+            if (email) sessionStorage.setItem(SESSION_KEY, email.split('@')[0]);
+            await showDashboard();
+          } else {
+            showAuth();
+          }
+        } catch (e) {
+          showAuth();
+        }
+        window.SB.auth.onAuthStateChange((event) => {
+          if (event === 'SIGNED_OUT') showAuth();
+        });
+        return;
+      }
+
+      if (sessionStorage.getItem(SESSION_KEY)) showDashboard();
+      else showAuth();
+    }, 0);
   });
 })();

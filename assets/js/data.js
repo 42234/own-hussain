@@ -197,6 +197,22 @@
   const LS_PRODUCTS = 'neon_products';
   const LS_REVIEWS = 'neon_reviews';
   const LS_LIKED = 'neon_review_likes';
+  const LS_CLIENT = 'neon_client_id';
+  const CFG = window.STYLEPOINT_CONFIG || {};
+  const CLOUD_CONFIGURED = !!(CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY && window.supabase);
+
+  let SB = null;
+  if (CLOUD_CONFIGURED) {
+    try {
+      SB = window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY, {
+        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+      });
+    } catch (err) {
+      console.warn('Supabase init failed', err);
+    }
+  }
+  window.SB = SB;
+  const hasCloud = !!SB;
 
   function readLS(key) {
     try {
@@ -205,34 +221,192 @@
     } catch (e) { return null; }
   }
 
-  let productCache;
+  function writeLS(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {}
+  }
+
+  function removeLS(key) {
+    try { localStorage.removeItem(key); } catch (e) {}
+  }
+
+  function localProducts() {
+    const saved = readLS(LS_PRODUCTS);
+    return Array.isArray(saved) && saved.length ? saved : PRODUCTS;
+  }
+
+  function localReviews() {
+    const saved = readLS(LS_REVIEWS);
+    return Array.isArray(saved) ? saved : [];
+  }
+
+  function mapProduct(row) {
+    const cat = CATEGORIES.find(c => c.slug === row.category);
+    return {
+      id: row.id,
+      title: row.title,
+      category: row.category,
+      categoryLabel: row.category_label || (cat ? cat.label : row.category),
+      price: Number(row.price) || 0,
+      oldPrice: row.old_price == null ? null : Number(row.old_price),
+      rating: Number(row.rating) || 0,
+      reviews: Number(row.reviews) || 0,
+      badge: row.badge || '',
+      art: row.art || 'monitor',
+      colors: Array.isArray(row.colors) && row.colors.length ? row.colors : ['#7c5cff', '#a78bfa'],
+      stock: Number(row.stock) || 0,
+      trending: !!row.trending,
+      affiliateUrl: row.affiliate_url || '',
+      description: row.description || '',
+      features: Array.isArray(row.features) ? row.features : [],
+      tags: Array.isArray(row.tags) ? row.tags : [],
+      images: Array.isArray(row.images) ? row.images.filter(Boolean) : [],
+      video: row.video || null
+    };
+  }
+
+  function toProductRow(p) {
+    return {
+      id: p.id,
+      title: p.title || '',
+      category: p.category || 'tech',
+      category_label: p.categoryLabel || '',
+      price: p.price == null || p.price === '' ? 0 : Number(p.price),
+      old_price: p.oldPrice == null || p.oldPrice === '' ? null : Number(p.oldPrice),
+      rating: p.rating == null ? 0 : Number(p.rating),
+      reviews: p.reviews == null ? 0 : Number(p.reviews),
+      badge: p.badge || '',
+      art: p.art || null,
+      colors: Array.isArray(p.colors) ? p.colors : [],
+      stock: p.stock == null || p.stock === '' ? 0 : Number(p.stock),
+      trending: !!p.trending,
+      affiliate_url: p.affiliateUrl || '',
+      description: p.description || '',
+      features: Array.isArray(p.features) ? p.features : [],
+      tags: Array.isArray(p.tags) ? p.tags : [],
+      images: Array.isArray(p.images) ? p.images.filter(Boolean) : [],
+      video: p.video || null,
+      updated_at: new Date().toISOString()
+    };
+  }
+
+  function mapReview(row) {
+    return {
+      id: row.id,
+      productId: row.product_id,
+      name: row.name,
+      rating: Number(row.rating) || 0,
+      text: row.text || '',
+      verified: !!row.verified,
+      date: row.date || 'Just now',
+      images: Array.isArray(row.images) ? row.images.filter(Boolean) : [],
+      likes: Number(row.likes) || 0,
+      createdAt: row.created_at ? Date.parse(row.created_at) : Date.now()
+    };
+  }
+
+  function toReviewRow(r) {
+    return {
+      id: r.id,
+      product_id: r.productId,
+      name: String(r.name || '').slice(0, 80),
+      rating: Math.max(1, Math.min(5, Number(r.rating) || 5)),
+      text: String(r.text || ''),
+      verified: !!r.verified,
+      date: r.date || 'Just now',
+      images: Array.isArray(r.images) ? r.images.filter(Boolean) : [],
+      likes: Number(r.likes) || 0,
+      created_at: r.createdAt ? new Date(r.createdAt).toISOString() : new Date().toISOString()
+    };
+  }
+
+  let productCache = null;
+  let reviewCache = null;
+  let readyPromise = null;
 
   function getProducts() {
-    if (!productCache) {
-      const saved = readLS(LS_PRODUCTS);
-      productCache = Array.isArray(saved) ? saved : PRODUCTS;
-    }
+    if (!productCache) productCache = localProducts();
     return productCache.slice();
+  }
+
+  async function toRemoteMedia(value, kind, scope) {
+    if (!value || /^(https?:|blob:|data:)/i.test(value)) return value;
+    if (!window.MEDIA || !window.MEDIA.get || !window.MEDIA.put) return value;
+    try {
+      const record = await window.MEDIA.get(value);
+      if (!record || !record.blob) return value;
+      return await window.MEDIA.put(record.blob, { kind, scope });
+    } catch (e) {
+      return value;
+    }
+  }
+
+  async function convertMediaRefs(products) {
+    for (const p of products) {
+      if (Array.isArray(p.images)) {
+        const next = [];
+        for (const id of p.images) next.push(await toRemoteMedia(id, 'image', 'product'));
+        p.images = next;
+      }
+      if (p.video) p.video = await toRemoteMedia(p.video, 'video', 'product');
+    }
+  }
+
+  async function syncProducts(list) {
+    if (!SB) return;
+    await convertMediaRefs(list);
+    writeLS(LS_PRODUCTS, list);
+    const rows = list.map(toProductRow);
+    if (rows.length) {
+      const { error } = await SB.from('products').upsert(rows, { onConflict: 'id' });
+      if (error) throw error;
+    }
+    const { data: existing, error: readError } = await SB.from('products').select('id');
+    if (readError) throw readError;
+    const keep = new Set(rows.map(r => r.id));
+    const stale = (existing || []).map(r => r.id).filter(id => !keep.has(id));
+    for (let i = 0; i < stale.length; i += 100) {
+      const { error } = await SB.from('products').delete().in('id', stale.slice(i, i + 100));
+      if (error) throw error;
+    }
   }
 
   function saveProducts(list) {
     productCache = list;
-    try { localStorage.setItem(LS_PRODUCTS, JSON.stringify(list)); } catch (e) {}
+    writeLS(LS_PRODUCTS, list);
+    if (!SB) return Promise.resolve();
+    return syncProducts(list).catch((err) => {
+      console.error('Cloud product sync failed', err);
+      if (window.UI) window.UI.toast('Cloud save failed. Check your connection.', 'error');
+      throw err;
+    });
   }
 
-  function resetProducts() {
-    productCache = undefined;
-    try { localStorage.removeItem(LS_PRODUCTS); } catch (e) {}
+  async function resetProducts() {
+    productCache = PRODUCTS.slice();
+    reviewCache = [];
+    removeLS(LS_PRODUCTS);
+    removeLS(LS_REVIEWS);
+    if (!SB) return;
+    const { error: deleteError } = await SB.from('products').delete().neq('id', '');
+    if (deleteError) throw deleteError;
+    const { error: insertError } = await SB.from('products').insert(PRODUCTS.map(toProductRow));
+    if (insertError) throw insertError;
+    await refresh();
   }
 
   function getProduct(id) {
     return getProducts().find(p => p.id === id) || null;
   }
 
+  function allReviews() {
+    if (!reviewCache) reviewCache = localReviews();
+    return reviewCache;
+  }
+
   function getReviews(productId) {
-    const saved = readLS(LS_REVIEWS) || [];
-    if (!productId) return saved;
-    return saved.filter(r => r.productId === productId);
+    const list = allReviews();
+    if (!productId) return list.slice();
+    return list.filter(r => r.productId === productId);
   }
 
   function likedSet() {
@@ -243,30 +417,59 @@
     return likedSet().has(id);
   }
 
+  function clientId() {
+    let id = null;
+    try { id = localStorage.getItem(LS_CLIENT); } catch (e) {}
+    if (!id) {
+      id = 'c_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
+      try { localStorage.setItem(LS_CLIENT, id); } catch (e) {}
+    }
+    return id;
+  }
+
   function toggleReviewLike(id) {
-    const saved = readLS(LS_REVIEWS) || [];
-    const review = saved.find(r => r.id === id);
+    const review = allReviews().find(r => r.id === id);
     if (!review) return null;
     const liked = likedSet();
-    if (liked.has(id)) {
-      liked.delete(id);
-      review.likes = Math.max(0, (review.likes || 0) - 1);
-    } else {
+    const willLike = !liked.has(id);
+    if (willLike) {
       liked.add(id);
       review.likes = (review.likes || 0) + 1;
+    } else {
+      liked.delete(id);
+      review.likes = Math.max(0, (review.likes || 0) - 1);
     }
-    try {
-      localStorage.setItem(LS_REVIEWS, JSON.stringify(saved));
-      localStorage.setItem(LS_LIKED, JSON.stringify(Array.from(liked)));
-    } catch (e) {}
-    return { likes: review.likes, liked: liked.has(id) };
+    writeLS(LS_REVIEWS, allReviews());
+    writeLS(LS_LIKED, Array.from(liked));
+
+    if (SB) {
+      SB.rpc('toggle_review_like', { p_review_id: id, p_client_id: clientId() })
+        .then(({ data, error }) => {
+          if (error) return;
+          const count = Array.isArray(data) ? data[0] : data;
+          if (typeof count !== 'number') return;
+          review.likes = count;
+          writeLS(LS_REVIEWS, allReviews());
+          document.dispatchEvent(new CustomEvent('review-likes-updated', { detail: { id, likes: count } }));
+        })
+        .catch(() => {});
+    }
+    return { likes: review.likes, liked: willLike };
   }
 
   function addReview(review) {
-    const saved = readLS(LS_REVIEWS) || [];
-    saved.unshift(review);
-    try { localStorage.setItem(LS_REVIEWS, JSON.stringify(saved)); } catch (e) {}
-    return review;
+    reviewCache = allReviews();
+    reviewCache.unshift(review);
+    writeLS(LS_REVIEWS, reviewCache);
+    if (!SB) return Promise.resolve(review);
+    return SB.from('reviews').insert(toReviewRow(review)).then(({ error }) => {
+      if (error) {
+        reviewCache = reviewCache.filter(r => r.id !== review.id);
+        writeLS(LS_REVIEWS, reviewCache);
+        throw error;
+      }
+      return review;
+    });
   }
 
   function categoriesWithCounts() {
@@ -275,6 +478,65 @@
       ...c,
       count: products.filter(p => p.category === c.slug).length
     }));
+  }
+
+  async function fetchCloud() {
+    if (!SB) return;
+    const [productRes, reviewRes] = await Promise.all([
+      SB.from('products').select('*').order('created_at', { ascending: true }),
+      SB.from('reviews').select('*').order('created_at', { ascending: false })
+    ]);
+    if (productRes.error) throw productRes.error;
+    if (reviewRes.error) throw reviewRes.error;
+    if (productRes.data && productRes.data.length) {
+      productCache = productRes.data.map(mapProduct);
+      writeLS(LS_PRODUCTS, productCache);
+    }
+    reviewCache = (reviewRes.data || []).map(mapReview);
+  }
+
+  function ready() {
+    if (!readyPromise) {
+      readyPromise = fetchCloud().catch((err) => {
+        console.warn('Supabase load failed; using local data', err);
+      });
+    }
+    return readyPromise;
+  }
+
+  function refresh() {
+    readyPromise = fetchCloud().catch((err) => {
+      console.warn('Supabase refresh failed', err);
+    });
+    return readyPromise;
+  }
+
+  async function migrateIfEmpty() {
+    if (!SB) return false;
+    let changed = false;
+    const productCount = await SB.from('products').select('id', { count: 'exact', head: true });
+    if (productCount.error) throw productCount.error;
+    if (!productCount.count) {
+      const local = localProducts();
+      if (local.length) { await syncProducts(local); changed = true; }
+    }
+    const reviewCount = await SB.from('reviews').select('id', { count: 'exact', head: true });
+    if (reviewCount.error) throw reviewCount.error;
+    if (!reviewCount.count) {
+      const saved = localReviews();
+      for (const review of saved) {
+        if (Array.isArray(review.images)) {
+          const next = [];
+          for (const id of review.images) next.push(await toRemoteMedia(id, 'image', 'review'));
+          review.images = next;
+        }
+        const { error } = await SB.from('reviews').insert(toReviewRow(review));
+        if (!error) changed = true;
+      }
+      writeLS(LS_REVIEWS, saved);
+    }
+    if (changed) await refresh();
+    return changed;
   }
 
   window.CATALOG = {
@@ -290,6 +552,10 @@
     addReview,
     isReviewLiked,
     toggleReviewLike,
-    categoriesWithCounts
+    categoriesWithCounts,
+    ready,
+    refresh,
+    migrateIfEmpty,
+    hasCloud
   };
 })();

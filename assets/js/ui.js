@@ -481,7 +481,10 @@
     document.body.prepend(stage);
   }
 
-  function init() {
+  async function init() {
+    if (window.CATALOG && window.CATALOG.ready) {
+      try { await window.CATALOG.ready(); } catch (e) {}
+    }
     initAmbient();
     initHeader();
     initReveal();
