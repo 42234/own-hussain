@@ -174,6 +174,7 @@
 
   <script src="assets/js/data.js"></script>
   <script src="assets/js/media.js"></script>
+  <script src="assets/js/compress.js"></script>
   <script src="assets/js/ui.js"></script>
   <script src="assets/js/admin.js"></script>
   <script>
@@ -286,17 +287,25 @@
         }
       }
 
-      function onImagesPicked(e) {
+      async function onImagesPicked(e) {
         const files = Array.from(e.target.files || []);
         e.target.value = '';
-        let added = 0;
+        const accepted = [];
         for (const file of files) {
           if (totalImages() >= MEDIA.IMAGE_LIMIT) { UI.toast('You can upload up to 6 images.', 'info'); break; }
           if (!isImageFile(file)) { UI.toast(`“${file.name}” is not a supported image.`, 'error'); continue; }
-          pendingImages.push({ file, url: URL.createObjectURL(file) });
-          added++;
+          accepted.push(file);
         }
-        if (added) renderMedia();
+        if (!accepted.length) return;
+        const pick = field('imagePickBtn');
+        if (pick) pick.disabled = true;
+        if (window.COMPRESS) UI.toast('Optimising photos…', 'info');
+        for (const file of accepted) {
+          if (totalImages() >= MEDIA.IMAGE_LIMIT) break;
+          const optimised = window.COMPRESS ? await window.COMPRESS.image(file) : file;
+          pendingImages.push({ file: optimised, url: URL.createObjectURL(optimised) });
+        }
+        renderMedia();
       }
 
       function onVideoPicked(e) {

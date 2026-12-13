@@ -138,6 +138,7 @@
 
   <script src="assets/js/data.js"></script>
   <script src="assets/js/media.js"></script>
+  <script src="assets/js/compress.js"></script>
   <script src="assets/js/ui.js"></script>
   <script>
     document.addEventListener('DOMContentLoaded', () => {
@@ -491,18 +492,24 @@
 
       if (reviewPickBtn && reviewImagesInput) {
         reviewPickBtn.addEventListener('click', () => reviewImagesInput.click());
-        reviewImagesInput.addEventListener('change', (e) => {
+        reviewImagesInput.addEventListener('change', async (e) => {
           const files = Array.from(e.target.files || []);
           e.target.value = '';
-          let added = 0;
+          const accepted = [];
           for (const file of files) {
-            if (reviewImages.length >= REVIEW_IMAGE_LIMIT) { window.UI.toast('You can upload up to 20 photos.', 'info'); break; }
+            if (reviewImages.length + accepted.length >= REVIEW_IMAGE_LIMIT) { window.UI.toast('You can upload up to 20 photos.', 'info'); break; }
             const isImage = /^image\//i.test(file.type || '') || /\.(png|jpe?g|gif|webp|avif|svg|bmp|heic|heif|tiff?)$/i.test(file.name || '');
             if (!isImage) { window.UI.toast(`“${file.name}” is not a supported image.`, 'error'); continue; }
-            reviewImages.push({ file, url: URL.createObjectURL(file) });
-            added++;
+            accepted.push(file);
           }
-          if (added) renderReviewPreview();
+          if (!accepted.length) return;
+          reviewPickBtn.disabled = true;
+          if (window.COMPRESS) window.UI.toast('Optimising photos…', 'info');
+          for (const file of accepted) {
+            const optimised = window.COMPRESS ? await window.COMPRESS.image(file) : file;
+            reviewImages.push({ file: optimised, url: URL.createObjectURL(optimised) });
+          }
+          renderReviewPreview();
         });
       }
 
