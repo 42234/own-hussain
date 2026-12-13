@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="StylePoint Admin — publish or edit a product listing.">
+  <title>StylePoint — Publish Product</title>
+  <link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+  <div class="scroll-progress" id="scrollProgress"></div>
+
+  <!-- ============ AUTH ============ -->
+  <div class="auth-screen" id="authScreen">
+    <div class="auth-card">
+      <div class="auth-logo">
+        <span class="brand-mark">S</span>
+        <span class="brand-text" style="font-family:var(--display);font-size:22px;font-weight:700">StylePoint</span>
+      </div>
+      <div class="auth-head">
+        <h1>Admin console</h1>
+        <p>Sign in to manage your storefront.</p>
+      </div>
+      <div class="auth-error" id="authError">Invalid credentials. Please try again.</div>
+      <form id="loginForm">
+        <div class="field">
+          <label for="adminName">Full name</label>
+          <input class="input" id="adminName" type="text" placeholder="Admin" required>
+        </div>
+        <div class="field">
+          <label for="adminEmail">Email</label>
+          <input class="input" id="adminEmail" type="email" placeholder="admin@stylepoint.com" required>
+        </div>
+        <div class="field">
+          <label for="adminPassword">Password</label>
+          <input class="input" id="adminPassword" type="password" placeholder="Admin@12345" required>
+        </div>
+        <button class="btn btn-primary btn-block btn-lg" type="submit" id="signInBtn">Sign in</button>
+      </form>
+      <div class="auth-hint">
+        Demo credentials
+        <code>admin@stylepoint.com &nbsp;·&nbsp; Admin@12345</code>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ PUBLISH / EDIT ============ -->
+  <div class="admin-shell" id="adminDashboard" style="display:none">
+    <aside class="admin-sidebar" id="adminSidebar"></aside>
+    <div class="admin-overlay" id="adminOverlay"></div>
+
+    <div class="admin-body">
+      <header class="admin-topbar">
+        <div class="admin-topbar-inner">
+          <button class="admin-menu-btn" type="button" data-admin-toggle aria-label="Toggle menu" aria-expanded="false">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+          </button>
+          <div class="admin-user">
+            <span class="avatar" id="userAvatar">A</span>
+            <span>Welcome, <strong id="adminNameDisplay">Admin</strong></span>
+          </div>
+          <div class="admin-notify">
+            <button class="admin-notify-btn" type="button" id="adminNotifyBtn" aria-label="Notifications" aria-expanded="false">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
+              <span class="admin-notify-badge" id="adminNotifyBadge" hidden>0</span>
+            </button>
+            <div class="admin-notify-panel" id="adminNotifyPanel" hidden>
+              <div class="admin-notify-head"><span>Notifications</span><button class="admin-notify-clear" type="button" id="adminNotifyClear">Clear</button></div>
+              <ul class="admin-notify-list" id="adminNotifyList"></ul>
+            </div>
+          </div>
+          <a class="btn btn-ghost" href="index.html" style="padding:9px 16px">View store</a>
+        </div>
+      </header>
+
+      <main class="admin-main">
+        <div class="admin-head reveal">
+          <div>
+            <span class="section-eyebrow">Catalog</span>
+            <h1 id="pageTitle">Publish product</h1>
+            <p id="pageDesc">Create a new listing for your storefront.</p>
+          </div>
+          <a class="btn btn-ghost" href="admin-products.html">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>
+            Back to products
+          </a>
+        </div>
+
+        <div class="panel reveal">
+          <div class="panel-head">
+            <span class="panel-title">
+              <span class="pt-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.7 4.6L18 9l-4.3 1.4L12 15l-1.7-4.6L6 9l4.3-1.4z"/></svg></span>
+              <span id="formTitle">Product details</span>
+            </span>
+            <span class="panel-sub" id="formMode">New listing</span>
+          </div>
+
+          <form id="productForm" novalidate>
+            <div class="form-grid">
+              <div class="field full">
+                <label for="pTitle">Product title</label>
+                <input class="input" id="pTitle" type="text" placeholder="e.g. Aurora ANC Headphones" required>
+              </div>
+              <div class="field">
+                <label for="pCategory">Category</label>
+                <select class="input" id="pCategory"></select>
+              </div>
+              <div class="field">
+                <label for="pArt">Product art</label>
+                <select class="input" id="pArt"></select>
+              </div>
+              <div class="field">
+                <label for="pPrice">Price ($)</label>
+                <input class="input" id="pPrice" type="number" step="0.01" min="0" placeholder="129.99" required>
+              </div>
+              <div class="field">
+                <label for="pOldPrice">Compare price ($)</label>
+                <input class="input" id="pOldPrice" type="number" step="0.01" min="0" placeholder="199.99">
+              </div>
+              <div class="field">
+                <label for="pStock">Stock</label>
+                <input class="input" id="pStock" type="number" min="0" placeholder="24">
+              </div>
+              <div class="field">
+                <label for="pBadge">Badge (optional)</label>
+                <input class="input" id="pBadge" type="text" placeholder="New / Best Seller">
+              </div>
+              <div class="field full">
+                <label for="pAffiliate">Affiliate link</label>
+                <input class="input" id="pAffiliate" type="url" placeholder="https://example.com/affiliate/product">
+              </div>
+              <div class="field full">
+                <label>Product images <span class="field-hint">Up to 6 · any format</span></label>
+                <div class="media-drop" id="imageDrop">
+                  <input id="pImages" type="file" accept="image/*,.jpg,.jpeg,.png,.gif,.webp,.svg,.avif,.bmp,.heic,.heif,.tif,.tiff" multiple hidden>
+                  <button class="btn btn-ghost" type="button" id="imagePickBtn">
+                    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-6 6-3-2-4 4"/></svg>
+                    Add images
+                  </button>
+                  <span class="media-drop-note">JPG, PNG, WEBP, GIF, SVG, AVIF — the first image is the cover.</span>
+                </div>
+                <div class="media-grid" id="imagePreview"></div>
+              </div>
+              <div class="field full">
+                <label>Product video <span class="field-hint">Up to 300 MB · any format</span></label>
+                <div class="media-drop" id="videoDrop">
+                  <input id="pVideo" type="file" accept="video/*,.mp4,.webm,.ogv,.mov,.m4v,.avi,.mkv,.3gp,.flv,.wmv" hidden>
+                  <button class="btn btn-ghost" type="button" id="videoPickBtn">
+                    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3z"/></svg>
+                    Add video
+                  </button>
+                  <span class="media-drop-note">MP4, WEBM, MOV, AVI, MKV and more — one video per product.</span>
+                </div>
+                <div class="media-grid" id="videoPreview"></div>
+              </div>
+              <div class="field full">
+                <label for="pTags">Tags (comma separated)</label>
+                <input class="input" id="pTags" type="text" placeholder="wireless, bluetooth">
+              </div>
+              <div class="field full">
+                <label for="pDescription">Description</label>
+                <textarea class="textarea" id="pDescription" placeholder="What makes this product special?" required></textarea>
+              </div>
+            </div>
+            <div class="form-actions">
+              <button class="btn btn-primary" type="submit" id="productSubmitBtn">Publish product</button>
+              <button class="btn btn-ghost" type="button" id="productResetBtn">Clear</button>
+            </div>
+          </form>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/media.js"></script>
+  <script src="assets/js/ui.js"></script>
+  <script src="assets/js/admin.js"></script>
+  <script>
+    (function () {
+      const UI = window.UI;
+      const ADMIN = window.ADMIN;
+      const MEDIA = window.MEDIA;
+      const field = (id) => document.getElementById(id);
+      const IMAGE_RE = /^image\//i;
+      const VIDEO_RE = /^video\//i;
+      let editingId = null;
+      let original = null;
+      let keptImages = [];
+      let keptVideo = null;
+      let pendingImages = [];
+      let pendingVideo = null;
+      const removedImageIds = [];
+      const removedVideoIds = [];
+
+      function buildOptions() {
+        field('pCategory').innerHTML = window.CATALOG.categories
+          .map(c => `<option value="${c.slug}">${c.label}</option>`).join('');
+        field('pArt').innerHTML = window.CATALOG.artNames
+          .map(a => `<option value="${a}">${a}</option>`).join('');
+      }
+
+      function fillForm(product) {
+        field('pTitle').value = product.title || '';
+        field('pCategory').value = product.category || '';
+        field('pArt').value = product.art || 'monitor';
+        field('pPrice').value = product.price != null ? product.price : '';
+        field('pOldPrice').value = product.oldPrice || '';
+        field('pStock').value = product.stock != null ? product.stock : '';
+        field('pBadge').value = product.badge || '';
+        field('pAffiliate').value = product.affiliateUrl || '';
+        field('pTags').value = (product.tags || []).join(', ');
+        field('pDescription').value = product.description || '';
+        clearPendingMedia();
+        removedImageIds.length = 0;
+        removedVideoIds.length = 0;
+        keptImages = Array.isArray(product.images) ? product.images.filter(Boolean).slice(0, MEDIA.IMAGE_LIMIT) : [];
+        keptVideo = product.video || null;
+        renderMedia();
+      }
+
+      function clearPendingMedia() {
+        pendingImages.forEach((item) => URL.revokeObjectURL(item.url));
+        if (pendingVideo) URL.revokeObjectURL(pendingVideo.url);
+        pendingImages = [];
+        pendingVideo = null;
+      }
+
+      function totalImages() {
+        return keptImages.length + pendingImages.length;
+      }
+
+      function isImageFile(file) {
+        return IMAGE_RE.test(file.type || '') || /\.(png|jpe?g|gif|webp|avif|svg|bmp|heic|heif|tiff?)$/i.test(file.name || '');
+      }
+
+      function isVideoFile(file) {
+        return VIDEO_RE.test(file.type || '') || /\.(mp4|webm|ogv|mov|m4v|avi|mkv|3gp|flv|wmv)$/i.test(file.name || '');
+      }
+
+      function removeIcon() {
+        return UI.icon('close');
+      }
+
+      function renderMedia() {
+        const imgWrap = field('imagePreview');
+        if (imgWrap) {
+          const cells = keptImages.map((id) => `
+            <div class="media-cell has-photo">
+              <img data-media="${id}" alt="">
+              <button class="media-remove" type="button" data-remove-image="${id}" aria-label="Remove image">${removeIcon()}</button>
+            </div>`);
+          pendingImages.forEach((item, i) => {
+            cells.push(`
+              <div class="media-cell has-photo">
+                <img src="${item.url}" alt="">
+                <button class="media-remove" type="button" data-remove-pending-image="${i}" aria-label="Remove image">${removeIcon()}</button>
+              </div>`);
+          });
+          imgWrap.innerHTML = cells.length
+            ? cells.join('')
+            : '<p class="media-empty">No images yet. Upload up to 6 — the first becomes the cover.</p>';
+          UI.hydrateMedia(imgWrap);
+          const pick = field('imagePickBtn');
+          if (pick) pick.disabled = totalImages() >= MEDIA.IMAGE_LIMIT;
+        }
+
+        const vidWrap = field('videoPreview');
+        if (vidWrap) {
+          if (pendingVideo) {
+            vidWrap.innerHTML = `
+              <div class="media-cell media-cell-video">
+                <video src="${pendingVideo.url}" controls preload="metadata"></video>
+                <button class="media-remove" type="button" data-remove-pending-video aria-label="Remove video">${removeIcon()}</button>
+              </div>`;
+          } else if (keptVideo) {
+            vidWrap.innerHTML = `
+              <div class="media-cell media-cell-video">
+                <video data-media="${keptVideo}" controls preload="metadata"></video>
+                <button class="media-remove" type="button" data-remove-video aria-label="Remove video">${removeIcon()}</button>
+              </div>`;
+            UI.hydrateMedia(vidWrap);
+          } else {
+            vidWrap.innerHTML = '<p class="media-empty">No video yet. Upload one up to 300 MB.</p>';
+          }
+        }
+      }
+
+      function onImagesPicked(e) {
+        const files = Array.from(e.target.files || []);
+        e.target.value = '';
+        let added = 0;
+        for (const file of files) {
+          if (totalImages() >= MEDIA.IMAGE_LIMIT) { UI.toast('You can upload up to 6 images.', 'info'); break; }
+          if (!isImageFile(file)) { UI.toast(`“${file.name}” is not a supported image.`, 'error'); continue; }
+          pendingImages.push({ file, url: URL.createObjectURL(file) });
+          added++;
+        }
+        if (added) renderMedia();
+      }
+
+      function onVideoPicked(e) {
+        const file = (e.target.files || [])[0];
+        e.target.value = '';
+        if (!file) return;
+        if (!isVideoFile(file)) { UI.toast('Please choose a video file.', 'error'); return; }
+        if (file.size > MEDIA.VIDEO_LIMIT) { UI.toast('Video must be 300 MB or smaller.', 'error'); return; }
+        if (pendingVideo) URL.revokeObjectURL(pendingVideo.url);
+        pendingVideo = { file, url: URL.createObjectURL(file) };
+        renderMedia();
+      }
+
+      function onMediaRemove(e) {
+        const rmImage = e.target.closest('[data-remove-image]');
+        if (rmImage) {
+          const id = rmImage.getAttribute('data-remove-image');
+          keptImages = keptImages.filter((x) => x !== id);
+          removedImageIds.push(id);
+          renderMedia();
+          return;
+        }
+        const rmPendingImage = e.target.closest('[data-remove-pending-image]');
+        if (rmPendingImage) {
+          const index = Number(rmPendingImage.getAttribute('data-remove-pending-image'));
+          const item = pendingImages.splice(index, 1)[0];
+          if (item) URL.revokeObjectURL(item.url);
+          renderMedia();
+          return;
+        }
+        if (e.target.closest('[data-remove-video]')) {
+          if (keptVideo) { removedVideoIds.push(keptVideo); keptVideo = null; }
+          renderMedia();
+          return;
+        }
+        if (e.target.closest('[data-remove-pending-video]')) {
+          if (pendingVideo) URL.revokeObjectURL(pendingVideo.url);
+          pendingVideo = null;
+          renderMedia();
+        }
+      }
+
+      function setMode(isEdit) {
+        field('pageTitle').textContent = isEdit ? 'Edit product' : 'Publish product';
+        field('pageDesc').textContent = isEdit
+          ? 'Update the details of an existing listing.'
+          : 'Create a new listing for your storefront.';
+        field('formTitle').textContent = isEdit ? 'Editing existing product' : 'Product details';
+        field('formMode').textContent = isEdit ? 'Updating' : 'New listing';
+        field('productSubmitBtn').textContent = isEdit ? 'Save changes' : 'Publish product';
+      }
+
+      function clearForm() {
+        clearPendingMedia();
+        removedImageIds.length = 0;
+        removedVideoIds.length = 0;
+        if (editingId && original) {
+          fillForm(original);
+        } else {
+          field('productForm').reset();
+          keptImages = [];
+          keptVideo = null;
+          renderMedia();
+        }
+      }
+
+      function collect() {
+        const category = field('pCategory').value;
+        const cat = window.CATALOG.categories.find(c => c.slug === category);
+        const art = field('pArt').value;
+        const affiliate = field('pAffiliate').value.trim();
+        return {
+          title: field('pTitle').value.trim(),
+          category,
+          categoryLabel: cat ? cat.label : category,
+          art,
+          price: parseFloat(field('pPrice').value) || 0,
+          oldPrice: parseFloat(field('pOldPrice').value) || 0,
+          stock: parseInt(field('pStock').value, 10) || 0,
+          badge: field('pBadge').value.trim(),
+          affiliateUrl: affiliate || 'https://example.com/affiliate/' + Date.now(),
+          tags: field('pTags').value.split(',').map(t => t.trim()).filter(Boolean),
+          description: field('pDescription').value.trim()
+        };
+      }
+
+      async function submit(e) {
+        e.preventDefault();
+        const data = collect();
+        if (!data.title || !data.price || !data.description) {
+          UI.toast('Please complete the title, price and description.', 'error');
+          return;
+        }
+        if (!/^https?:\/\//i.test(data.affiliateUrl)) {
+          UI.toast('Affiliate link must start with http:// or https://.', 'error');
+          field('pAffiliate').focus();
+          return;
+        }
+        const btn = field('productSubmitBtn');
+        const label = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = 'Saving…';
+
+        try {
+          const imageIds = keptImages.slice();
+          for (const item of pendingImages) {
+            imageIds.push(await MEDIA.put(item.file, { kind: 'image' }));
+          }
+          let videoId = keptVideo;
+          if (pendingVideo) {
+            videoId = await MEDIA.put(pendingVideo.file, { kind: 'video' });
+            if (keptVideo) removedVideoIds.push(keptVideo);
+          }
+          const media = {
+            images: imageIds.slice(0, MEDIA.IMAGE_LIMIT),
+            video: videoId || null
+          };
+
+          const colors = ADMIN.CAT_COLORS[data.category] || ['#7c5cff', '#a78bfa'];
+          let products = ADMIN.getProducts();
+          let message;
+
+          if (editingId) {
+            products = products.map(p => p.id === editingId ? { ...p, ...data, ...media, colors } : p);
+            message = `“${data.title}” was updated.`;
+          } else {
+            products = [{
+              id: 'p' + Date.now(),
+              ...data,
+              ...media,
+              colors,
+              rating: 4.5,
+              reviews: 0,
+              trending: false,
+              features: []
+            }].concat(products);
+            message = `“${data.title}” was published to the store.`;
+          }
+
+          window.CATALOG.saveProducts(products);
+          removedImageIds.forEach((id) => MEDIA.remove(id));
+          removedVideoIds.forEach((id) => MEDIA.remove(id));
+          clearPendingMedia();
+          ADMIN.notify(message, 'success', { silent: true });
+          ADMIN.setFlash(message, 'success');
+          location.href = 'admin-products.html';
+        } catch (err) {
+          console.error(err);
+          UI.toast('Could not save the product media. Please try again.', 'error');
+          btn.disabled = false;
+          btn.textContent = label;
+        }
+      }
+
+      window.ADMIN_PAGE = {
+        init() {
+          buildOptions();
+
+          const params = new URLSearchParams(location.search);
+          const id = params.get('id');
+          if (id) {
+            const product = window.CATALOG.getProduct(id);
+            if (!product) {
+              UI.toast('That product no longer exists.', 'error');
+              location.replace('admin-products.html');
+              return;
+            }
+            editingId = id;
+            original = product;
+            fillForm(product);
+            setMode(true);
+          } else {
+            setMode(false);
+          }
+
+          field('imagePickBtn').addEventListener('click', () => field('pImages').click());
+          field('pImages').addEventListener('change', onImagesPicked);
+          field('videoPickBtn').addEventListener('click', () => field('pVideo').click());
+          field('pVideo').addEventListener('change', onVideoPicked);
+          field('imagePreview').addEventListener('click', onMediaRemove);
+          field('videoPreview').addEventListener('click', onMediaRemove);
+          renderMedia();
+
+          field('productForm').addEventListener('submit', submit);
+          field('productResetBtn').addEventListener('click', clearForm);
+        }
+      };
+    })();
+  </script>
+</body>
+</html>
