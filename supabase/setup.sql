@@ -73,7 +73,7 @@ stable
 security definer
 set search_path = public
 as $$
-  select coalesce(auth.jwt() ->> 'email', '') = 'hirahussain@gmail.com';
+  select lower(coalesce(auth.jwt() ->> 'email', '')) = 'hirahussain@gmail.com';
 $$;
 grant execute on function public.is_admin() to anon, authenticated;
 
@@ -173,4 +173,4 @@ create policy "review media delete" on storage.objects for delete to authenticat
 -- Authentication -> Users -> Add user with "Auto Confirm User" enabled.
 update auth.users
 set email_confirmed_at = coalesce(email_confirmed_at, now())
-where email = 'hirahussain@gmail.com';
+where lower(email) = 'hirahussain@gmail.com';
