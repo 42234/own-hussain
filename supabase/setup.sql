@@ -102,6 +102,14 @@ create policy "reviews update admin" on public.reviews for update to authenticat
 drop policy if exists "reviews delete admin" on public.reviews;
 create policy "reviews delete admin" on public.reviews for delete to authenticated using (public.is_admin());
 
+-- Table privileges (PostgREST needs these in addition to RLS) ---
+grant usage on schema public to anon, authenticated;
+grant select on public.products to anon, authenticated;
+grant insert, update, delete on public.products to authenticated;
+grant select on public.reviews to anon, authenticated;
+grant insert on public.reviews to anon, authenticated;
+grant insert, update, delete on public.reviews to authenticated;
+
 -- Atomic like toggle -----------------------------------------
 create or replace function public.toggle_review_like(p_review_id text, p_client_id text)
 returns integer
