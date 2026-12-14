@@ -38,8 +38,15 @@
 
     let source = null;
     try {
-      if (window.createImageBitmap) source = await createImageBitmap(file);
-      else source = await loadImage(file);
+      if (window.createImageBitmap) {
+        try {
+          source = await createImageBitmap(file);
+        } catch (e) {
+          source = await loadImage(file);
+        }
+      } else {
+        source = await loadImage(file);
+      }
     } catch (e) {
       return file;
     }
@@ -66,16 +73,27 @@
     }
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(source, 0, 0, targetW, targetH);
+    try {
+      ctx.drawImage(source, 0, 0, targetW, targetH);
+    } catch (e) {
+      if (source.close) source.close();
+      return file;
+    }
     if (source.close) source.close();
 
-    let blob = await toBlob(canvas, 'image/webp', opts.quality || QUALITY);
-    if (!blob) blob = await toBlob(canvas, 'image/jpeg', Math.max(opts.quality || QUALITY, 0.9));
+    let blob = null;
+    try {
+      blob = await toBlob(canvas, 'image/webp', opts.quality || QUALITY);
+      if (!blob) blob = await toBlob(canvas, 'image/jpeg', Math.max(opts.quality || QUALITY, 0.9));
+    } catch (e) {
+      blob = null;
+    }
     if (!blob || blob.size >= file.size * 0.97) return file;
 
-    const isWebp = blob.type === 'image/webp';
-    return new File([blob], rename(file, isWebp ? '.webp' : '.jpg'), {
-      type: blob.type || 'image/webp',
+    const type = blob.type || 'image/jpeg';
+    const ext = type === 'image/png' ? '.png' : type === 'image/webp' ? '.webp' : '.jpg';
+    return new File([blob], rename(file, ext), {
+      type,
       lastModified: Date.now()
     });
   }

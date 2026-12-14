@@ -134,11 +134,11 @@
               <div class="field full">
                 <label>Product images <span class="field-hint">Up to 6 · any format</span></label>
                 <div class="media-drop" id="imageDrop">
-                  <input id="pImages" type="file" accept="image/*,.jpg,.jpeg,.png,.gif,.webp,.svg,.avif,.bmp,.heic,.heif,.tif,.tiff" multiple hidden>
-                  <button class="btn btn-ghost" type="button" id="imagePickBtn">
+                  <input class="media-file-input" id="pImages" type="file" accept="image/*,.jpg,.jpeg,.png,.gif,.webp,.svg,.avif,.bmp,.heic,.heif,.tif,.tiff" multiple aria-label="Add product images" tabindex="-1">
+                  <label class="btn btn-ghost" id="imagePickBtn" for="pImages" role="button" tabindex="0">
                     <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-6 6-3-2-4 4"/></svg>
                     Add images
-                  </button>
+                  </label>
                   <span class="media-drop-note">JPG, PNG, WEBP, GIF, SVG, AVIF — the first image is the cover.</span>
                 </div>
                 <div class="media-grid" id="imagePreview"></div>
@@ -146,11 +146,11 @@
               <div class="field full">
                 <label>Product video <span class="field-hint">Up to 50 MB · any format</span></label>
                 <div class="media-drop" id="videoDrop">
-                  <input id="pVideo" type="file" accept="video/*,.mp4,.webm,.ogv,.mov,.m4v,.avi,.mkv,.3gp,.flv,.wmv" hidden>
-                  <button class="btn btn-ghost" type="button" id="videoPickBtn">
+                  <input class="media-file-input" id="pVideo" type="file" accept="video/*,.mp4,.webm,.ogv,.mov,.m4v,.avi,.mkv,.3gp,.flv,.wmv" aria-label="Add product video" tabindex="-1">
+                  <label class="btn btn-ghost" id="videoPickBtn" for="pVideo" role="button" tabindex="0">
                     <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3z"/></svg>
                     Add video
-                  </button>
+                  </label>
                   <span class="media-drop-note">MP4, WEBM, MOV, AVI, MKV and more — one video per product.</span>
                 </div>
                 <div class="media-grid" id="videoPreview"></div>
@@ -271,8 +271,14 @@
             ? cells.join('')
             : '<p class="media-empty">No images yet. Upload up to 6 — the first becomes the cover.</p>';
           UI.hydrateMedia(imgWrap);
+          const full = totalImages() >= MEDIA.IMAGE_LIMIT;
           const pick = field('imagePickBtn');
-          if (pick) pick.disabled = totalImages() >= MEDIA.IMAGE_LIMIT;
+          if (pick) {
+            pick.classList.toggle('is-disabled', full);
+            pick.setAttribute('aria-disabled', String(full));
+          }
+          const imageInput = field('pImages');
+          if (imageInput) imageInput.disabled = full;
         }
 
         const vidWrap = field('videoPreview');
@@ -306,15 +312,23 @@
           accepted.push(file);
         }
         if (!accepted.length) return;
-        const pick = field('imagePickBtn');
-        if (pick) pick.disabled = true;
+        const pickInput = field('pImages');
+        if (pickInput) pickInput.disabled = true;
         if (window.COMPRESS) UI.toast('Optimising photos…', 'info');
-        for (const file of accepted) {
-          if (totalImages() >= MEDIA.IMAGE_LIMIT) break;
-          const optimised = window.COMPRESS ? await window.COMPRESS.image(file) : file;
-          pendingImages.push({ file: optimised, url: URL.createObjectURL(optimised) });
+        try {
+          for (const file of accepted) {
+            if (totalImages() >= MEDIA.IMAGE_LIMIT) break;
+            let optimised = file;
+            try {
+              optimised = window.COMPRESS ? await window.COMPRESS.image(file) : file;
+            } catch (err) {
+              console.warn('Image optimisation failed; using original.', err);
+            }
+            pendingImages.push({ file: optimised, url: URL.createObjectURL(optimised) });
+          }
+        } finally {
+          renderMedia();
         }
-        renderMedia();
       }
 
       function onVideoPicked(e) {
@@ -422,17 +436,22 @@
         const newUploads = [];
         try {
           const imageIds = keptImages.slice();
+          let uploaded = 0;
           for (const item of pendingImages) {
+            uploaded++;
+            btn.textContent = `Uploading image ${uploaded}/${pendingImages.length}…`;
             const url = await MEDIA.put(item.file, { kind: 'image', scope: 'product' });
             newUploads.push(url);
             imageIds.push(url);
           }
           let videoId = keptVideo;
           if (pendingVideo) {
+            btn.textContent = 'Uploading video…';
             videoId = await MEDIA.put(pendingVideo.file, { kind: 'video', scope: 'product' });
             newUploads.push(videoId);
             if (keptVideo) removedVideoIds.push(keptVideo);
           }
+          btn.textContent = 'Saving product…';
           const media = {
             images: imageIds.slice(0, MEDIA.IMAGE_LIMIT),
             video: videoId || null
@@ -469,7 +488,8 @@
         } catch (err) {
           console.error(err);
           newUploads.forEach((url) => MEDIA.remove(url));
-          UI.toast('Could not save the product. Please try again.', 'error');
+          const detail = err && err.message ? ` (${err.message})` : '';
+          UI.toast(`Could not save the product${detail}. Please check your connection and try again.`, 'error');
           btn.disabled = false;
           btn.textContent = label;
         }
@@ -505,10 +525,18 @@
             setMode(false);
           }
 
-          field('imagePickBtn').addEventListener('click', () => field('pImages').click());
           field('pImages').addEventListener('change', onImagesPicked);
-          field('videoPickBtn').addEventListener('click', () => field('pVideo').click());
           field('pVideo').addEventListener('change', onVideoPicked);
+          [['imagePickBtn', 'pImages'], ['videoPickBtn', 'pVideo']].forEach(([btnId, inputId]) => {
+            const el = field(btnId);
+            if (!el) return;
+            el.addEventListener('keydown', (e) => {
+              if (e.key !== 'Enter' && e.key !== ' ') return;
+              e.preventDefault();
+              const input = field(inputId);
+              if (input && !input.disabled) input.click();
+            });
+          });
           field('imagePreview').addEventListener('click', onMediaRemove);
           field('videoPreview').addEventListener('click', onMediaRemove);
           renderMedia();

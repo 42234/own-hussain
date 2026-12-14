@@ -14,6 +14,17 @@
 
   const isRemote = (value) => /^(https?:|blob:|data:)/i.test(String(value || ''));
 
+  async function fetchWithTimeout(url, options, ms) {
+    if (!window.AbortController) return fetch(url, options);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), ms);
+    try {
+      return await fetch(url, Object.assign({}, options, { signal: controller.signal }));
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   function safeName(name) {
     const cleaned = String(name || 'file').toLowerCase()
       .replace(/[^a-z0-9._-]+/g, '-')
@@ -26,6 +37,23 @@
     if (match) return match[1].toLowerCase();
     const type = String(file.type || '').split('/')[1] || '';
     return type.replace(/[^a-z0-9]/gi, '') || 'bin';
+  }
+
+  const MIME_BY_EXT = {
+    jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp',
+    gif: 'image/gif', avif: 'image/avif', bmp: 'image/bmp', heic: 'image/heic',
+    heif: 'image/heif', tif: 'image/tiff', tiff: 'image/tiff', svg: 'image/svg+xml',
+    mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', ogv: 'video/ogg',
+    mov: 'video/quicktime', avi: 'video/x-msvideo', mkv: 'video/x-matroska',
+    '3gp': 'video/3gpp', flv: 'video/x-flv', wmv: 'video/x-ms-wmv'
+  };
+
+  function mimeFor(file) {
+    const type = String(file.type || '').toLowerCase();
+    if (type && type !== 'application/octet-stream') {
+      return type === 'image/jpg' ? 'image/jpeg' : type;
+    }
+    return MIME_BY_EXT[extensionFor(file)] || type;
   }
 
   function storagePathFromUrl(url) {
@@ -48,10 +76,10 @@
     const accessToken = await adminAccessToken();
     if (!accessToken) throw new Error('No admin session');
 
-    const authRes = await fetch('/api/imagekit-auth', {
+    const authRes = await fetchWithTimeout('/api/imagekit-auth', {
       method: 'POST',
       headers: { Authorization: `Bearer ${accessToken}` }
-    });
+    }, 15000);
     if (!authRes.ok) throw new Error('ImageKit auth unavailable');
     const auth = await authRes.json();
 
@@ -68,10 +96,10 @@
     form.append('folder', kind === 'video' ? '/products/videos' : '/products/images');
     form.append('useUniqueFileName', 'true');
 
-    const uploadRes = await fetch('https://upload.imagekit.io/api/v1/files/upload', {
+    const uploadRes = await fetchWithTimeout('https://upload.imagekit.io/api/v1/files/upload', {
       method: 'POST',
       body: form
-    });
+    }, kind === 'video' ? 300000 : 60000);
     if (!uploadRes.ok) throw new Error('ImageKit upload failed');
     const data = await uploadRes.json();
     if (!data.url) throw new Error('ImageKit returned no URL');
@@ -90,13 +118,15 @@
     }
 
     const bucket = scope === 'review' ? BUCKET_REVIEW : BUCKET_PRODUCT;
+    if (!SB || !SB.storage) throw new Error('Cloud storage is unavailable');
     const folder = kind === 'video' ? 'videos' : 'images';
     let base = safeName(file.name);
     if (!/\.[a-z0-9]+$/i.test(base)) base += '.' + extensionFor(file);
     const path = `${folder}/${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}-${base}`;
+    const contentType = mimeFor(file);
     const { error } = await SB.storage.from(bucket).upload(path, file, {
       cacheControl: '31536000',
-      contentType: file.type || undefined,
+      contentType: contentType || undefined,
       upsert: false
     });
     if (error) throw error;
