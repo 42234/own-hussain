@@ -30,6 +30,22 @@ create table if not exists public.products (
   updated_at timestamptz not null default now()
 );
 
+-- Categories -------------------------------------------------
+create table if not exists public.categories (
+  slug text primary key,
+  label text not null,
+  icon text not null default 'tag',
+  created_at timestamptz not null default now()
+);
+
+-- Storefront announcements -----------------------------------
+create table if not exists public.announcements (
+  id text primary key,
+  message text not null,
+  position integer not null default 0,
+  created_at timestamptz not null default now()
+);
+
 -- Reviews ----------------------------------------------------
 create table if not exists public.reviews (
   id text primary key,
@@ -79,6 +95,8 @@ grant execute on function public.is_admin() to anon, authenticated;
 
 -- Row Level Security -----------------------------------------
 alter table public.products enable row level security;
+alter table public.categories enable row level security;
+alter table public.announcements enable row level security;
 alter table public.reviews enable row level security;
 alter table public.review_likes enable row level security;
 
@@ -90,6 +108,42 @@ drop policy if exists "products update admin" on public.products;
 create policy "products update admin" on public.products for update to authenticated using (public.is_admin()) with check (public.is_admin());
 drop policy if exists "products delete admin" on public.products;
 create policy "products delete admin" on public.products for delete to authenticated using (public.is_admin());
+
+drop policy if exists "categories read" on public.categories;
+create policy "categories read" on public.categories for select using (true);
+drop policy if exists "categories insert admin" on public.categories;
+create policy "categories insert admin" on public.categories for insert to authenticated with check (public.is_admin());
+drop policy if exists "categories update admin" on public.categories;
+create policy "categories update admin" on public.categories for update to authenticated using (public.is_admin()) with check (public.is_admin());
+drop policy if exists "categories delete admin" on public.categories;
+create policy "categories delete admin" on public.categories for delete to authenticated using (public.is_admin());
+
+drop policy if exists "affiliate_clicks read" on public.affiliate_clicks;
+create policy "affiliate_clicks read" on public.affiliate_clicks for select using (true);
+drop policy if exists "affiliate_clicks insert admin" on public.affiliate_clicks;
+create policy "affiliate_clicks insert admin" on public.affiliate_clicks for insert to authenticated with check (public.is_admin());
+drop policy if exists "affiliate_clicks update admin" on public.affiliate_clicks;
+create policy "affiliate_clicks update admin" on public.affiliate_clicks for update to authenticated using (public.is_admin()) with check (public.is_admin());
+drop policy if exists "affiliate_clicks delete admin" on public.affiliate_clicks;
+create policy "affiliate_clicks delete admin" on public.affiliate_clicks for delete to authenticated using (public.is_admin());
+
+drop policy if exists "chat_messages read" on public.chat_messages;
+create policy "chat_messages read" on public.chat_messages for select using (true);
+drop policy if exists "chat_messages insert admin" on public.chat_messages;
+create policy "chat_messages insert admin" on public.chat_messages for insert to authenticated with check (public.is_admin());
+drop policy if exists "chat_messages update admin" on public.chat_messages;
+create policy "chat_messages update admin" on public.chat_messages for update to authenticated using (public.is_admin()) with check (public.is_admin());
+drop policy if exists "chat_messages delete admin" on public.chat_messages;
+create policy "chat_messages delete admin" on public.chat_messages for delete to authenticated using (public.is_admin());
+
+drop policy if exists "announcements read" on public.announcements;
+create policy "announcements read" on public.announcements for select using (true);
+drop policy if exists "announcements insert admin" on public.announcements;
+create policy "announcements insert admin" on public.announcements for insert to authenticated with check (public.is_admin());
+drop policy if exists "announcements update admin" on public.announcements;
+create policy "announcements update admin" on public.announcements for update to authenticated using (public.is_admin()) with check (public.is_admin());
+drop policy if exists "announcements delete admin" on public.announcements;
+create policy "announcements delete admin" on public.announcements for delete to authenticated using (public.is_admin());
 
 drop policy if exists "reviews read" on public.reviews;
 create policy "reviews read" on public.reviews for select using (true);
@@ -106,6 +160,10 @@ create policy "reviews delete admin" on public.reviews for delete to authenticat
 grant usage on schema public to anon, authenticated;
 grant select on public.products to anon, authenticated;
 grant insert, update, delete on public.products to authenticated;
+grant select on public.categories to anon, authenticated;
+grant insert, update, delete on public.categories to authenticated;
+grant select on public.announcements to anon, authenticated;
+grant insert, update, delete on public.announcements to authenticated;
 grant select on public.reviews to anon, authenticated;
 grant insert on public.reviews to anon, authenticated;
 grant insert, update, delete on public.reviews to authenticated;
@@ -176,9 +234,77 @@ create policy "review media upload" on storage.objects for insert to anon, authe
 drop policy if exists "review media delete" on storage.objects;
 create policy "review media delete" on storage.objects for delete to authenticated using (bucket_id = 'review-media' and public.is_admin());
 
+-- Seed default categories (only when the table is empty) ------
+insert into public.categories (slug, label, icon)
+select v.slug, v.label, v.icon
+from (values
+  ('tech', 'Tech & Gadgets', 'tech'),
+  ('audio', 'Audio', 'audio'),
+  ('home', 'Home & Living', 'home'),
+  ('fitness', 'Fitness', 'fitness'),
+  ('gaming', 'Gaming', 'gaming'),
+  ('wearables', 'Wearables', 'wearables'),
+  ('beauty', 'Beauty', 'beauty'),
+  ('smart-home', 'Smart Home', 'smart-home'),
+  ('clothing', 'Clothing', 'clothing')
+) as v(slug, label, icon)
+where not exists (select 1 from public.categories);
+
+-- Affiliate clicks tracking -------------------------------------------------
+create table if not exists public.affiliate_clicks (
+  id text primary key default gen_random_uuid(),
+  category_slug text not null references public.categories(slug) on delete cascade,
+  count integer not null default 1,
+  created_at timestamptz not null default now()
+);
+create index if not exists affiliate_clicks_category_idx on public.affiliate_clicks(category_slug);
+
+-- Chat messages (affiliate channel) -----------------------------------------
+create table if not exists public.chat_messages (
+  id text primary key default gen_random_uuid(),
+  message text not null,
+  user_email text,
+  created_at timestamptz not null default now()
+);
+create index if not exists chat_messages_created_idx on public.chat_messages(created_at desc);
+
+-- Seed default categories (only when the table is empty) ------
+insert into public.announcements (id, message, position)
+select v.id, v.message, v.position
+from (values
+  ('u1', 'New season drops — up to 50% off', 0),
+  ('u2', 'Free express shipping on orders over $75', 1),
+  ('u3', 'Curated deals hand-picked weekly', 2)
+) as v(id, message, position)
+where not exists (select 1 from public.announcements);
+
 -- Admin account ----------------------------------------------
 -- Confirms the existing account. If this updates 0 rows, create the user in
 -- Authentication -> Users -> Add user with "Auto Confirm User" enabled.
 update auth.users
 set email_confirmed_at = coalesce(email_confirmed_at, now())
 where lower(email) = 'hirahussain@gmail.com';
+
+-- Realtime ---------------------------------------------------
+-- Enable Postgres change streams for the dashboard live activity feed.
+alter table public.products replica identity full;
+alter table public.reviews replica identity full;
+alter table public.categories replica identity full;
+alter table public.announcements replica identity full;
+alter table public.affiliate_clicks replica identity full;
+alter table public.chat_messages replica identity full;
+
+do $$
+declare
+  t text;
+begin
+  foreach t in array array['products', 'reviews', 'categories', 'announcements', 'affiliate_clicks', 'chat_messages'] loop
+    begin
+      execute format('alter publication supabase_realtime add table public.%I', t);
+    exception
+      when duplicate_object then null;
+      when undefined_object then null;
+      when others then null;
+    end;
+  end loop;
+end $$;

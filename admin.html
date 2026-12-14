@@ -124,6 +124,7 @@
             <div class="panel reveal">
               <div class="panel-head">
                 <span class="panel-title"><span class="pt-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L4 14h6l-1 8 9-12h-6z"/></svg></span> Recent activity</span>
+                <span class="live-status" id="liveStatus" data-state="connecting"><span class="live-dot"></span><span class="live-text">Connecting</span></span>
               </div>
               <div class="activity-list" id="activityList"></div>
             </div>
@@ -157,6 +158,109 @@
       const ADMIN = window.ADMIN;
       const TREND_ICON = '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17l6-6 4 4 6-8"/><path d="M14 7h6v6"/></svg>';
       const chartInstances = {};
+      const ACTIVITY_KEY = 'neon_admin_activity';
+      const NOTIFY_KEY = 'neon_admin_notifications';
+      const ACTIVITY_LIMIT = 20;
+      let activityItems = [];
+      let dashboardInitialized = false;
+
+      const esc = (value) => String(value == null ? '' : value).replace(/[&<>"']/g, (c) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[c]));
+
+      function timeAgo(ts) {
+        const diff = Date.now() - (Number(ts) || Date.now());
+        if (diff < 45000) return 'just now';
+        const mins = Math.floor(diff / 60000);
+        if (mins < 60) return `${mins}m ago`;
+        const hours = Math.floor(mins / 60);
+        if (hours < 24) return `${hours}h ago`;
+        return `${Math.floor(hours / 24)}d ago`;
+      }
+
+      function readStoredActivity() {
+        try {
+          const list = JSON.parse(localStorage.getItem(ACTIVITY_KEY));
+          return Array.isArray(list)
+            ? list.filter((it) => it && it.text && it.time).slice(0, ACTIVITY_LIMIT)
+            : [];
+        } catch (e) { return []; }
+      }
+
+      function saveActivity() {
+        try {
+          localStorage.setItem(ACTIVITY_KEY, JSON.stringify(activityItems.slice(0, ACTIVITY_LIMIT)));
+        } catch (e) {}
+      }
+
+      function seedActivity() {
+        const now = Date.now();
+        const items = [];
+        window.CATALOG.getReviews().slice(0, 4).forEach((r, i) => {
+          items.push({
+            id: 'review-' + r.id,
+            text: `${r.name} left a ${r.rating}★ review`,
+            meta: 'Reviews',
+            time: r.createdAt || now - (i + 1) * 36e5
+          });
+        });
+        ADMIN.getProducts().slice(0, 3).forEach((p, i) => {
+          items.push({
+            id: 'product-' + p.id,
+            text: `Listed “${p.title}”`,
+            meta: 'Catalog',
+            time: now - (i + 1) * 72e5
+          });
+        });
+        return items;
+      }
+
+      function mergeNotifications() {
+        let list = [];
+        try { list = JSON.parse(localStorage.getItem(NOTIFY_KEY)) || []; } catch (e) { list = []; }
+        if (!Array.isArray(list) || !list.length) return;
+        const known = new Set(activityItems.map((it) => it.id));
+        let changed = false;
+        list.forEach((n) => {
+          const id = 'notif-' + (n.id || n.time);
+          if (known.has(id)) return;
+          activityItems.push({ id, text: n.message, meta: 'Admin', time: n.time || Date.now() });
+          known.add(id);
+          changed = true;
+        });
+        if (changed) {
+          activityItems.sort((a, b) => b.time - a.time);
+          activityItems = activityItems.slice(0, ACTIVITY_LIMIT);
+          saveActivity();
+        }
+      }
+
+      function pushActivity(text, meta, time) {
+        if (!text) return;
+        const stamp = Number(time) || Date.now();
+        const top = activityItems[0];
+        if (top && top.text === text && stamp - top.time < 2000) return;
+        activityItems.unshift({
+          id: `${stamp}-${Math.random().toString(16).slice(2, 8)}`,
+          text: String(text),
+          meta: meta || 'Live',
+          time: stamp
+        });
+        activityItems = activityItems.slice(0, ACTIVITY_LIMIT);
+        saveActivity();
+        renderActivity();
+      }
+
+      function onAdminActivity(e) {
+        const detail = e.detail || {};
+        if (!detail.message) return;
+        pushActivity(detail.message, 'Admin', detail.time);
+        if (document.getElementById('adminDashboard') && document.getElementById('adminDashboard').style.display !== 'none') {
+          updateRealtimeStats();
+          renderStatus();
+          renderCharts();
+        }
+      }
 
       function destroyChart(key) {
         if (chartInstances[key]) { chartInstances[key].destroy(); delete chartInstances[key]; }
@@ -183,6 +287,22 @@
         UI.refreshReveal();
       }
 
+      function updateRealtimeStats() {
+        const products = ADMIN.getProducts();
+        const reviews = products.reduce((sum, p) => sum + (p.reviews || 0), 0);
+        const clicks = reviews * 2 + products.length * 37;
+        const revenue = Math.round(clicks * 0.92);
+        const statsGrid = document.getElementById('statsGrid');
+        if (!statsGrid) return;
+        const statNumbers = statsGrid.querySelectorAll('.stat-number');
+        if (statNumbers.length >= 4) {
+          statNumbers[0].textContent = products.length;
+          statNumbers[1].textContent = reviews;
+          statNumbers[2].textContent = clicks;
+          statNumbers[3].textContent = '$' + revenue;
+        }
+      }
+
       function renderStatus() {
         const products = ADMIN.getProducts();
         const total = products.length || 1;
@@ -203,14 +323,17 @@
       }
 
       function renderActivity() {
-        const products = ADMIN.getProducts();
-        const reviews = window.CATALOG.getReviews();
-        const items = [];
-        products.slice(0, 3).forEach((p, i) => items.push({ text: `Listed “${p.title}”`, meta: `${i + 1}h ago · Catalog` }));
-        reviews.slice(0, 3).forEach(r => items.push({ text: `${r.name} left a review`, meta: `${r.date} · Reviews` }));
-        document.getElementById('activityList').innerHTML = items.map(it => `
-          <div class="activity-item"><span class="activity-dot"></span><div><div>${it.text}</div><div class="meta">${it.meta}</div></div></div>
-        `).join('');
+        const list = document.getElementById('activityList');
+        if (!list) return;
+        if (!activityItems.length) {
+          list.innerHTML = '<div class="activity-item"><span class="activity-dot"></span><div><div>No activity yet</div><div class="meta">Catalog changes will appear here in real time.</div></div></div>';
+          return;
+        }
+        list.innerHTML = activityItems.slice(0, 6).map(it => `
+          <div class="activity-item">
+            <span class="activity-dot"></span>
+            <div><div>${esc(it.text)}</div><div class="meta">${esc(it.meta)} · ${timeAgo(it.time)}</div></div>
+          </div>`).join('');
       }
 
       function renderCharts() {
@@ -224,7 +347,12 @@
         const ctx1 = document.getElementById('clicksChart');
         if (ctx1) {
           destroyChart('clicks');
-          const data = [12, 18, 9, 24, 31, 22, 38, 29, 44, 36, 52, 41, 58, 49];
+          const products = ADMIN.getProducts();
+          const totalClicks = products.reduce((sum, p) => sum + (p.reviews || 0) * 2 + 37, 0);
+          const dailyClicks = products.map((p, i) => {
+            const base = (p.reviews || 0) * 2 + 37;
+            return base + (i * 3 % 7);
+          });
           const g = ctx1.getContext('2d').createLinearGradient(0, 0, 0, 220);
           g.addColorStop(0, 'rgba(167,139,250,0.35)');
           g.addColorStop(1, 'rgba(167,139,250,0)');
@@ -233,7 +361,7 @@
             data: {
               labels: Array.from({ length: 14 }, (_, i) => `D${i + 1}`),
               datasets: [{
-                label: 'Clicks', data, borderColor: '#a78bfa', backgroundColor: g,
+                label: 'Clicks', data: dailyClicks, borderColor: '#a78bfa', backgroundColor: g,
                 fill: true, tension: 0.4, borderWidth: 2.5,
                 pointRadius: 0, pointHoverRadius: 5, pointBackgroundColor: '#a78bfa'
               }]
@@ -270,16 +398,34 @@
               plugins: { legend: { position: 'right', labels: { boxWidth: 10, boxHeight: 10, usePointStyle: true, pointStyle: 'circle', padding: 12, font: { size: 11 } } } }
             }
           });
+          const categoryChart = chartInstances.category;
+          if (categoryChart) {
+            categoryChart.innerClick = categoryChart.eventHandler;
+            categoryChart.eventHandler = function (e, x, y, label) {
+              const activeArea = categoryChart.getDatasetAtEvent(e);
+              if (activeArea.length) {
+                const index = activeArea[0].index;
+                const labelText = categoryChart.data.labels[index];
+                const slug = window.CATALOG.categories.find(c => c.label === labelText)?.slug;
+                if (slug) {
+                  const catProducts = products.filter(p => p.category === slug);
+                  const totalClicks = catProducts.reduce((sum, p) => sum + (p.reviews || 0) * 2 + 37, 0);
+                  window.UI.toast(`${labelText}: ${catProducts.length} products, ${totalClicks} estimated clicks`, 'info');
+                }
+              }
+            };
+          }
         }
 
         const ctx3 = document.getElementById('topProductsChart');
         if (ctx3) {
           destroyChart('top');
           const products = [...ADMIN.getProducts()].sort((a, b) => (b.reviews || 0) - (a.reviews || 0)).slice(0, 5);
+          const labelMap = products.map(p => p.title.length > 20 ? p.title.slice(0, 20) + '…' : p.title);
           chartInstances.top = new Chart(ctx3, {
             type: 'bar',
             data: {
-              labels: products.map(p => p.title.length > 14 ? p.title.slice(0, 14) + '…' : p.title),
+              labels: labelMap,
               datasets: [{
                 label: 'Reviews', data: products.map(p => p.reviews || 0),
                 backgroundColor: products.map((_, i) => `hsl(${262 - i * 6} 72% ${66 - i * 4}% / .8)`),
@@ -292,6 +438,18 @@
               scales: { x: { grid: { display: false } }, y: { grid, beginAtZero: true } }
             }
           });
+          const topChart = chartInstances.top;
+          if (topChart) {
+            topChart.eventHandler = function (e, x, y, label) {
+              const active = topChart.getDatasetAtEvent(e);
+              if (active.length) {
+                const index = active[0].index;
+                const product = products[index];
+                const affiliateUrl = product.affiliateUrl || 'https://example.com';
+                window.open(affiliateUrl, '_blank');
+              }
+            };
+          }
         }
       }
 
@@ -332,12 +490,126 @@
         });
       }
 
+      window.ACTIVITY = { push: pushActivity, render: renderActivity };
+      window.ADMIN_REFRESH = {
+        all: renderAll,
+        update() { updateRealtimeStats(); renderStatus(); renderActivity(); renderCharts(); }
+      };
+
       window.ADMIN_PAGE = {
         init() {
-          bindExports();
+          if (!dashboardInitialized) {
+            dashboardInitialized = true;
+            bindExports();
+            window.addEventListener('admin:activity', onAdminActivity);
+            setInterval(renderActivity, 60000);
+          }
+          activityItems = readStoredActivity();
+          if (!activityItems.length) activityItems = seedActivity();
+          mergeNotifications();
+          saveActivity();
           renderAll();
         }
       };
+    })();
+  </script>
+  <script>
+    (() => {
+      const SB = window.SB;
+      const feed = window.ACTIVITY;
+      const refresh = window.ADMIN_REFRESH;
+      const liveEl = document.getElementById('liveStatus');
+      const liveText = liveEl ? liveEl.querySelector('.live-text') : null;
+
+      function setLiveState(state, label) {
+        if (!liveEl) return;
+        liveEl.dataset.state = state;
+        if (liveText) liveText.textContent = label;
+      }
+
+      if (!feed || !refresh) return;
+
+      if (!SB || typeof SB.channel !== 'function') {
+        setLiveState('offline', 'Offline');
+        return;
+      }
+
+      const LABELS = {
+        products: 'Catalog', reviews: 'Reviews', categories: 'Categories',
+        announcements: 'Updates', review_likes: 'Reviews'
+      };
+
+      const describe = {
+        products(event, next, prev) {
+          const row = next && Object.keys(next).length ? next : (prev || {});
+          const title = row.title || 'a product';
+          if (event === 'INSERT') return `New product “${title}” published`;
+          if (event === 'UPDATE') return `“${title}” was updated`;
+          return `“${title}” was deleted`;
+        },
+        reviews(event, next) {
+          if (event === 'INSERT') return `${next.name || 'A customer'} left a ${next.rating || 5}★ review`;
+          if (event === 'UPDATE') return 'A review was updated';
+          return 'A review was removed';
+        },
+        categories(event, next, prev) {
+          const row = next && Object.keys(next).length ? next : (prev || {});
+          const label = row.label || 'a category';
+          if (event === 'INSERT') return `Category “${label}” created`;
+          if (event === 'UPDATE') return `Category “${label}” updated`;
+          return `Category “${label}” removed`;
+        },
+        announcements(event, next) {
+          if (event === 'INSERT') return `New announcement: “${next.message || ''}”`;
+          if (event === 'UPDATE') return 'A storefront announcement was updated';
+          return 'A storefront announcement was removed';
+        },
+        review_likes(event) {
+          return event === 'INSERT' ? 'A review received a like' : null;
+        }
+      };
+
+      function eventTime(payload) {
+        const row = payload.new || payload.old || {};
+        const ts = row.created_at ? Date.parse(row.created_at) : NaN;
+        return Number.isNaN(ts) ? Date.now() : ts;
+      }
+
+      const lastPush = {};
+      function canPush(table) {
+        const now = Date.now();
+        if (lastPush[table] && now - lastPush[table] < 1500) return false;
+        lastPush[table] = now;
+        return true;
+      }
+
+      let refreshTimer = null;
+      function scheduleRefresh() {
+        clearTimeout(refreshTimer);
+        refreshTimer = setTimeout(async () => {
+          try { if (window.CATALOG && window.CATALOG.refresh) await window.CATALOG.refresh(); } catch (e) {}
+          refresh.update();
+        }, 350);
+      }
+
+      const channel = SB.channel('dashboard-realtime-activity');
+      Object.keys(describe).forEach((table) => {
+        channel.on('postgres_changes', { event: '*', schema: 'public', table }, (payload) => {
+          try {
+            if (canPush(table)) {
+              const text = describe[table](payload.eventType, payload.new, payload.old);
+              if (text) feed.push(text, `${LABELS[table]} · live`, eventTime(payload));
+            }
+          } catch (e) {}
+          scheduleRefresh();
+        });
+      });
+
+      channel.subscribe((status) => {
+        if (status === 'SUBSCRIBED') setLiveState('live', 'Live');
+        else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') setLiveState('offline', 'Offline');
+        else setLiveState('connecting', 'Connecting');
+      });
     })();
   </script>
 </body>

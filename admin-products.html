@@ -25,21 +25,20 @@
       <form id="loginForm">
         <div class="field">
           <label for="adminName">Full name</label>
-          <input class="input" id="adminName" type="text" placeholder="Admin" required>
+          <input class="input" id="adminName" type="text" placeholder="Admin">
         </div>
         <div class="field">
           <label for="adminEmail">Email</label>
-          <input class="input" id="adminEmail" type="email" placeholder="admin@stylepoint.com" required>
+          <input class="input" id="adminEmail" type="email" placeholder="you@example.com" required>
         </div>
         <div class="field">
           <label for="adminPassword">Password</label>
-          <input class="input" id="adminPassword" type="password" placeholder="Admin@12345" required>
+          <input class="input" id="adminPassword" type="password" placeholder="Your password" required>
         </div>
         <button class="btn btn-primary btn-block btn-lg" type="submit" id="signInBtn">Sign in</button>
       </form>
       <div class="auth-hint">
-        Demo credentials
-        <code>admin@stylepoint.com &nbsp;·&nbsp; Admin@12345</code>
+        Secure admin access via Supabase Auth
       </div>
     </div>
   </div>
@@ -122,6 +121,17 @@
     </div>
   </div>
 
+  <!-- ============ PRODUCT PREVIEW ============ -->
+  <div class="admin-modal product-preview" id="productPreview" aria-hidden="true">
+    <div class="admin-modal-backdrop" data-preview-close></div>
+    <div class="admin-modal-card product-preview-card" role="dialog" aria-modal="true" aria-labelledby="previewTitle">
+      <button class="product-preview-close" type="button" data-preview-close aria-label="Close preview">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+      <div class="product-preview-content" id="previewContent"></div>
+    </div>
+  </div>
+
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="assets/js/config.js"></script>
   <script src="assets/js/data.js"></script>
@@ -133,6 +143,9 @@
       const UI = window.UI;
       const ADMIN = window.ADMIN;
       const STAR = '<svg class="ico star-ico" viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M12 3l2.6 6.3 6.8.6-5.2 4.5 1.6 6.7L12 17.8 6.2 21l1.6-6.7L2.6 9.9l6.8-.6z"/></svg>';
+      const esc = (value) => String(value == null ? '' : value).replace(/[&<>"']/g, (c) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[c]));
 
       function renderTable(query) {
         const products = ADMIN.getProducts();
@@ -156,19 +169,19 @@
           const thumb = images.length
             ? `<span class="table-thumb has-photo" style="--g1:${colors[0]};--g2:${colors[1]}">${UI.art(p.art || 'monitor')}<img class="thumb-img" data-media="${images[0]}" alt="">${videoDot}</span>`
             : `<span class="table-thumb" style="--g1:${colors[0]};--g2:${colors[1]}">${UI.art(p.art || 'monitor')}${videoDot}</span>`;
-          return `<tr>
+          return `<tr class="product-row" data-product-row="${esc(p.id)}" tabindex="0" role="button" aria-label="View details for ${esc(p.title)}">
             <td>
               <div class="table-title">
                 ${thumb}
                 <span>${p.title}</span>
               </div>
             </td>
-            <td><span class="badge">${cat ? cat.label : p.category}</span></td>
-            <td>${UI.money(p.price)}</td>
-            <td>${p.stock != null ? p.stock : '—'}</td>
-            <td>${STAR} ${p.rating || 0}</td>
-            <td>
-              <div class="row-actions">
+            <td data-label="Category"><span class="cell-value"><span class="badge">${cat ? cat.label : p.category}</span></span></td>
+            <td data-label="Price"><span class="cell-value">${UI.money(p.price)}</span></td>
+            <td data-label="Stock"><span class="cell-value">${p.stock != null ? p.stock : '—'}</span></td>
+            <td data-label="Rating"><span class="cell-value">${STAR} ${p.rating || 0}</span></td>
+            <td data-label="Actions">
+              <div class="cell-value row-actions">
                 <button class="mini-btn" type="button" data-edit="${p.id}">Edit</button>
                 <button class="mini-btn danger" type="button" data-delete="${p.id}">Delete</button>
               </div>
@@ -197,21 +210,142 @@
         renderTable(search ? search.value : '');
       }
 
+      /* ---------- Product preview card ---------- */
+      const preview = document.getElementById('productPreview');
+      const previewContent = document.getElementById('previewContent');
+      let previewCloseTimer = null;
+
+      function previewMarkup(p) {
+        const cat = window.CATALOG.categories.find(c => c.slug === p.category);
+        const images = Array.isArray(p.images) ? p.images.filter(Boolean) : [];
+        const features = Array.isArray(p.features) ? p.features : [];
+        const tags = Array.isArray(p.tags) ? p.tags : [];
+        const discount = p.oldPrice ? Math.round((1 - p.price / p.oldPrice) * 100) : 0;
+        const stock = p.stock == null || p.stock === '' ? null : Number(p.stock);
+        const stockTone = stock == null ? 'na' : stock <= 0 ? 'out' : stock <= 15 ? 'low' : 'ok';
+        const stockLabel = stock == null ? 'Stock not tracked' : stock <= 0 ? 'Out of stock' : `${stock} in stock`;
+        const catLabel = cat ? cat.label : (p.categoryLabel || p.category);
+        const thumbs = images.length > 1
+          ? `<div class="preview-thumbs">${images.map((mid, i) => `<button class="preview-thumb${i === 0 ? ' is-active' : ''}" type="button" data-preview-image="${esc(mid)}" aria-label="Show image ${i + 1}"><img data-media="${esc(mid)}" alt=""></button>`).join('')}</div>`
+          : '';
+
+        return `
+          <div class="preview-media">
+            ${UI.productMedia(p)}
+            ${p.badge ? `<span class="product-badge">${esc(p.badge)}</span>` : ''}
+            ${thumbs}
+          </div>
+          <div class="preview-body">
+            <span class="preview-cat">${esc(catLabel)}</span>
+            <h2 class="preview-title" id="previewTitle">${esc(p.title)}</h2>
+            <div class="preview-meta">
+              <span class="preview-rating">${UI.stars(p.rating || 0)}<span class="review-count">(${p.reviews || 0} reviews)</span></span>
+              <span class="preview-stock is-${stockTone}">${stockLabel}</span>
+              ${p.video ? `<span class="preview-chip">${UI.icon('video')} Video</span>` : ''}
+            </div>
+            <div class="preview-price">
+              <span class="now">${UI.money(p.price)}</span>
+              ${p.oldPrice ? `<span class="was">${UI.money(p.oldPrice)}</span>` : ''}
+              ${discount ? `<span class="preview-save">Save ${discount}%</span>` : ''}
+            </div>
+            ${p.description ? `<p class="preview-desc">${esc(p.description)}</p>` : ''}
+            ${features.length ? `<div class="preview-section"><span class="preview-section-title">Highlights</span><ul class="preview-features">${features.map(f => `<li>${UI.icon('check')}<span>${esc(f)}</span></li>`).join('')}</ul></div>` : ''}
+            ${tags.length ? `<div class="preview-tags">${tags.map(t => `<span class="preview-tag">#${esc(t)}</span>`).join('')}</div>` : ''}
+            <div class="preview-actions">
+              <button class="btn btn-primary btn-sm" type="button" data-preview-edit="${esc(p.id)}">Edit product</button>
+              <a class="btn btn-ghost btn-sm" href="product.html?id=${encodeURIComponent(p.id)}" target="_blank" rel="noopener">${UI.icon('eye')} View in store</a>
+              ${p.affiliateUrl ? `<a class="btn btn-ghost btn-sm" href="${esc(p.affiliateUrl)}" target="_blank" rel="noopener sponsored">${UI.icon('cart')} Buy now</a>` : ''}
+              <button class="mini-btn danger preview-delete" type="button" data-preview-delete="${esc(p.id)}">${UI.icon('trash')} Delete</button>
+            </div>
+          </div>`;
+      }
+
+      function openPreview(id) {
+        if (!preview || !previewContent) return;
+        const product = ADMIN.getProducts().find(p => p.id === id) || window.CATALOG.getProduct(id);
+        if (!product) return;
+        clearTimeout(previewCloseTimer);
+        preview.classList.remove('is-closing');
+        previewContent.innerHTML = previewMarkup(product);
+        UI.hydrateMedia(previewContent);
+        document.body.style.overflow = 'hidden';
+        preview.setAttribute('aria-hidden', 'false');
+        if (!preview.classList.contains('is-open')) {
+          void preview.offsetWidth;
+          requestAnimationFrame(() => preview.classList.add('is-open'));
+        }
+        const closeBtn = preview.querySelector('.product-preview-close');
+        if (closeBtn) setTimeout(() => closeBtn.focus({ preventScroll: true }), 90);
+      }
+
+      function closePreview() {
+        if (!preview || !preview.classList.contains('is-open')) return;
+        preview.classList.remove('is-open');
+        preview.classList.add('is-closing');
+        preview.setAttribute('aria-hidden', 'true');
+        document.body.style.overflow = '';
+        clearTimeout(previewCloseTimer);
+        previewCloseTimer = setTimeout(() => preview.classList.remove('is-closing'), 420);
+      }
+
       window.ADMIN_PAGE = {
         init() {
           const search = document.getElementById('productSearch');
           if (search) search.addEventListener('input', () => renderTable(search.value));
 
           const tbody = document.getElementById('productsTableBody');
-          if (tbody) tbody.addEventListener('click', (e) => {
-            const edit = e.target.closest('[data-edit]');
-            if (edit) {
-              location.href = 'admin-publish.html?id=' + encodeURIComponent(edit.dataset.edit);
-              return;
-            }
-            const del = e.target.closest('[data-delete]');
-            if (del) deleteProduct(del.dataset.delete);
-          });
+          if (tbody) {
+            tbody.addEventListener('click', (e) => {
+              const edit = e.target.closest('[data-edit]');
+              if (edit) {
+                location.href = 'admin-publish.html?id=' + encodeURIComponent(edit.dataset.edit);
+                return;
+              }
+              const del = e.target.closest('[data-delete]');
+              if (del) { deleteProduct(del.dataset.delete); return; }
+              const row = e.target.closest('tr[data-product-row]');
+              if (row) openPreview(row.dataset.productRow);
+            });
+            tbody.addEventListener('keydown', (e) => {
+              if (e.key !== 'Enter' && e.key !== ' ') return;
+              if (e.target.closest('button, a, input')) return;
+              const row = e.target.closest('tr[data-product-row]');
+              if (!row) return;
+              e.preventDefault();
+              openPreview(row.dataset.productRow);
+            });
+          }
+
+          if (preview) {
+            preview.addEventListener('click', (e) => {
+              if (e.target.closest('[data-preview-close]')) { closePreview(); return; }
+              const edit = e.target.closest('[data-preview-edit]');
+              if (edit) {
+                location.href = 'admin-publish.html?id=' + encodeURIComponent(edit.dataset.previewEdit);
+                return;
+              }
+              const del = e.target.closest('[data-preview-delete]');
+              if (del) {
+                const id = del.dataset.previewDelete;
+                closePreview();
+                deleteProduct(id);
+                return;
+              }
+              const thumb = e.target.closest('[data-preview-image]');
+              if (thumb) {
+                const thumbImg = thumb.querySelector('img');
+                const main = preview.querySelector('.preview-media .pm-img');
+                if (main && thumbImg && thumbImg.src) {
+                  main.src = thumbImg.src;
+                  main.classList.add('media-loaded');
+                }
+                preview.querySelectorAll('.preview-thumb').forEach(t => t.classList.toggle('is-active', t === thumb));
+              }
+            });
+            document.addEventListener('keydown', (e) => {
+              if (e.key === 'Escape') closePreview();
+            });
+          }
 
           renderTable(search ? search.value : '');
         }

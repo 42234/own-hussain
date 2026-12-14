@@ -165,7 +165,7 @@
     }
   ];
 
-  const CATEGORIES = [
+  const DEFAULT_CATEGORIES = [
     { slug: 'tech', label: 'Tech & Gadgets', icon: 'tech' },
     { slug: 'audio', label: 'Audio', icon: 'audio' },
     { slug: 'home', label: 'Home & Living', icon: 'home' },
@@ -175,6 +175,12 @@
     { slug: 'beauty', label: 'Beauty', icon: 'beauty' },
     { slug: 'smart-home', label: 'Smart Home', icon: 'smart-home' },
     { slug: 'clothing', label: 'Clothing', icon: 'clothing' }
+  ];
+
+  const DEFAULT_UPDATES = [
+    { id: 'u1', text: 'New season drops — up to 50% off' },
+    { id: 'u2', text: 'Free express shipping on orders over $75' },
+    { id: 'u3', text: 'Curated deals hand-picked weekly' }
   ];
 
   const ART_NAMES = ['headphones', 'chair', 'keyboard', 'watch', 'projector', 'earbuds', 'bands', 'camera', 'speaker', 'skincare', 'vacuum', 'monitor', 'ring', 'tshirt', 'hoodie', 'sneaker', 'cap'];
@@ -196,6 +202,8 @@
 
   const LS_PRODUCTS = 'neon_products';
   const LS_REVIEWS = 'neon_reviews';
+  const LS_CATEGORIES = 'neon_categories';
+  const LS_UPDATES = 'neon_updates';
   const LS_LIKED = 'neon_review_likes';
   const LS_CLIENT = 'neon_client_id';
   const CFG = window.STYLEPOINT_CONFIG || {};
@@ -239,8 +247,42 @@
     return Array.isArray(saved) ? saved : [];
   }
 
+  let categoryCache = null;
+  let categoriesCloud = true;
+
+  function isMissingRelation(error) {
+    if (!error) return false;
+    const code = String(error.code || '');
+    const message = String(error.message || '');
+    return code === 'PGRST205' || code === '42P01' || /could not find the table|does not exist/i.test(message);
+  }
+
+  function localCategories() {
+    const saved = readLS(LS_CATEGORIES);
+    if (Array.isArray(saved)) {
+      return saved.filter(c => c && c.slug && c.label).map(c => ({
+        slug: String(c.slug),
+        label: String(c.label),
+        icon: String(c.icon || 'tag')
+      }));
+    }
+    return DEFAULT_CATEGORIES.slice();
+  }
+
+  function getCategories() {
+    if (!categoryCache) categoryCache = localCategories();
+    return categoryCache.slice();
+  }
+
+  function slugify(value) {
+    return String(value || '').toLowerCase().trim()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 60);
+  }
+
   function mapProduct(row) {
-    const cat = CATEGORIES.find(c => c.slug === row.category);
+    const cat = getCategories().find(c => c.slug === row.category);
     return {
       id: row.id,
       title: row.title,
@@ -381,6 +423,166 @@
     });
   }
 
+  async function syncCategories(list) {
+    if (!SB || !categoriesCloud) return;
+    try {
+      const rows = list.map(c => ({ slug: c.slug, label: c.label, icon: c.icon || 'tag' }));
+      if (rows.length) {
+        const { error } = await SB.from('categories').upsert(rows, { onConflict: 'slug' });
+        if (error) throw error;
+      }
+      const { data: existing, error: readError } = await SB.from('categories').select('slug');
+      if (readError) throw readError;
+      const keep = new Set(rows.map(r => r.slug));
+      const stale = (existing || []).map(r => r.slug).filter(s => !keep.has(s));
+      if (stale.length) {
+        const { error } = await SB.from('categories').delete().in('slug', stale);
+        if (error) throw error;
+      }
+    } catch (err) {
+      if (isMissingRelation(err)) {
+        categoriesCloud = false;
+        console.warn('Categories table missing; storing categories locally.', err);
+        return;
+      }
+      throw err;
+    }
+  }
+
+  function saveCategories(list) {
+    categoryCache = list.slice();
+    writeLS(LS_CATEGORIES, categoryCache);
+    return syncCategories(categoryCache).catch((err) => {
+      console.error('Cloud category sync failed', err);
+      throw err;
+    });
+  }
+
+  function addCategory(input) {
+    const label = String((input && input.label) || '').trim();
+    const slug = slugify((input && input.slug) || label);
+    if (!label) return Promise.reject(new Error('Category name is required.'));
+    if (!slug) return Promise.reject(new Error('Category slug is required.'));
+    const current = getCategories();
+    if (current.some(c => c.slug === slug)) {
+      return Promise.reject(new Error('That category already exists.'));
+    }
+    const icon = String((input && input.icon) || 'tag') || 'tag';
+    const next = current.concat([{ slug, label, icon }]);
+    categoryCache = next;
+    writeLS(LS_CATEGORIES, categoryCache);
+    return syncCategories(categoryCache).then(() => ({ slug, label, icon })).catch((err) => {
+      categoryCache = current;
+      writeLS(LS_CATEGORIES, current);
+      throw err;
+    });
+  }
+
+  function deleteCategory(slug) {
+    const target = String(slug || '');
+    const current = getCategories();
+    if (!current.some(c => c.slug === target)) {
+      return Promise.reject(new Error('Category not found.'));
+    }
+    const used = getProducts().filter(p => p.category === target).length;
+    if (used) {
+      return Promise.reject(new Error(`Move or delete ${used} product${used === 1 ? '' : 's'} in this category first.`));
+    }
+    const next = current.filter(c => c.slug !== target);
+    categoryCache = next;
+    writeLS(LS_CATEGORIES, categoryCache);
+    return syncCategories(categoryCache).catch((err) => {
+      categoryCache = current;
+      writeLS(LS_CATEGORIES, current);
+      throw err;
+    });
+  }
+
+  let updateCache = null;
+  let updatesCloud = true;
+
+  function localUpdates() {
+    const saved = readLS(LS_UPDATES);
+    if (Array.isArray(saved)) {
+      return saved.map((u, i) => {
+        if (typeof u === 'string') return { id: 'u' + (i + 1), text: u.trim() };
+        return { id: String((u && u.id) || 'u' + (i + 1)), text: String((u && u.text) || '').trim() };
+      }).filter(u => u.text);
+    }
+    return DEFAULT_UPDATES.map(u => ({ ...u }));
+  }
+
+  function getUpdates() {
+    if (!updateCache) updateCache = localUpdates();
+    return updateCache.map(u => ({ ...u }));
+  }
+
+  function updateId() {
+    return 'u' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  }
+
+  async function syncUpdates(list) {
+    if (!SB || !updatesCloud) return;
+    try {
+      const rows = list.map((u, i) => ({ id: u.id, message: u.text, position: i }));
+      if (rows.length) {
+        const { error } = await SB.from('announcements').upsert(rows, { onConflict: 'id' });
+        if (error) throw error;
+      }
+      const { data: existing, error: readError } = await SB.from('announcements').select('id');
+      if (readError) throw readError;
+      const keep = new Set(rows.map(r => r.id));
+      const stale = (existing || []).map(r => r.id).filter(id => !keep.has(id));
+      if (stale.length) {
+        const { error } = await SB.from('announcements').delete().in('id', stale);
+        if (error) throw error;
+      }
+    } catch (err) {
+      if (isMissingRelation(err)) {
+        updatesCloud = false;
+        console.warn('Announcements table missing; storing updates locally.', err);
+        return;
+      }
+      throw err;
+    }
+  }
+
+  function saveUpdates(list) {
+    const clean = list.map((u) => ({
+      id: String((u && u.id) || updateId()),
+      text: String((u && u.text) || '').trim()
+    })).filter(u => u.text);
+    const previous = getUpdates();
+    updateCache = clean;
+    writeLS(LS_UPDATES, updateCache);
+    return syncUpdates(updateCache).then(() => getUpdates()).catch((err) => {
+      updateCache = previous;
+      writeLS(LS_UPDATES, previous);
+      throw err;
+    });
+  }
+
+  function addUpdate(text) {
+    const value = String(text || '').trim();
+    if (!value) return Promise.reject(new Error('Update text is required.'));
+    return saveUpdates(getUpdates().concat([{ id: updateId(), text: value }]))
+      .then((list) => list[list.length - 1]);
+  }
+
+  function editUpdate(id, text) {
+    const value = String(text || '').trim();
+    if (!value) return Promise.reject(new Error('Update text is required.'));
+    const current = getUpdates();
+    if (!current.some((u) => u.id === id)) return Promise.reject(new Error('Update not found.'));
+    return saveUpdates(current.map((u) => u.id === id ? { ...u, text: value } : u));
+  }
+
+  function deleteUpdate(id) {
+    const current = getUpdates();
+    if (!current.some((u) => u.id === id)) return Promise.reject(new Error('Update not found.'));
+    return saveUpdates(current.filter((u) => u.id !== id));
+  }
+
   async function resetProducts() {
     productCache = PRODUCTS.slice();
     reviewCache = [];
@@ -474,7 +676,7 @@
 
   function categoriesWithCounts() {
     const products = getProducts();
-    return CATEGORIES.map(c => ({
+    return getCategories().map(c => ({
       ...c,
       count: products.filter(p => p.category === c.slug).length
     }));
@@ -482,6 +684,31 @@
 
   async function fetchCloud() {
     if (!SB) return;
+    const categoryRes = await SB.from('categories').select('*').order('created_at', { ascending: true });
+    if (categoryRes.error) {
+      if (isMissingRelation(categoryRes.error)) categoriesCloud = false;
+      console.warn('Categories unavailable; using local categories', categoryRes.error);
+    } else if (categoryRes.data) {
+      categoriesCloud = true;
+      categoryCache = categoryRes.data.map((row) => ({
+        slug: row.slug,
+        label: row.label,
+        icon: row.icon || 'tag'
+      }));
+      writeLS(LS_CATEGORIES, categoryCache);
+    }
+    const updateRes = await SB.from('announcements').select('*').order('position', { ascending: true });
+    if (updateRes.error) {
+      if (isMissingRelation(updateRes.error)) updatesCloud = false;
+      console.warn('Announcements unavailable; using local updates', updateRes.error);
+    } else if (updateRes.data) {
+      updatesCloud = true;
+      updateCache = updateRes.data.map((row) => ({
+        id: String(row.id),
+        text: String(row.message || row.text || '')
+      })).filter((u) => u.text);
+      writeLS(LS_UPDATES, updateCache);
+    }
     const [productRes, reviewRes] = await Promise.all([
       SB.from('products').select('*').order('created_at', { ascending: true }),
       SB.from('reviews').select('*').order('created_at', { ascending: false })
@@ -541,13 +768,24 @@
 
   window.CATALOG = {
     products: PRODUCTS,
-    categories: CATEGORIES,
+    get categories() { return getCategories(); },
+    get categoriesLocalOnly() { return !!SB && !categoriesCloud; },
     artNames: ART_NAMES,
     reviews: REVIEWS,
     getProducts,
     saveProducts,
     resetProducts,
     getProduct,
+    getCategories,
+    saveCategories,
+    addCategory,
+    deleteCategory,
+    getUpdates,
+    saveUpdates,
+    addUpdate,
+    editUpdate,
+    deleteUpdate,
+    get updatesLocalOnly() { return !!SB && !updatesCloud; },
     getReviews,
     addReview,
     isReviewLiked,

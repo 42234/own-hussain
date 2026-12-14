@@ -1,7 +1,5 @@
 /* StylePoint Admin - shared shell, auth and helpers */
 (function () {
-  const DEFAULT_EMAIL = 'admin@stylepoint.com';
-  const DEFAULT_PASSWORD = 'Admin@12345';
   const SESSION_KEY = 'neon_admin';
   const FLASH_KEY = 'neon_admin_flash';
   const NOTIFY_KEY = 'neon_admin_notifications';
@@ -14,6 +12,12 @@
     beauty: ['#c4b5fd', '#b794f6'], 'smart-home': ['#a78bfa', '#b794f6'],
     clothing: ['#8b5cf6', '#7c5cff']
   };
+  const CATEGORY_ICONS = [
+    ['tag', 'Tag'], ['tech', 'Tech'], ['audio', 'Audio'], ['home', 'Home'],
+    ['fitness', 'Fitness'], ['gaming', 'Gaming'], ['wearables', 'Wearables'],
+    ['beauty', 'Beauty'], ['smart-home', 'Smart Home'], ['clothing', 'Clothing'],
+    ['sparkles', 'Sparkles'], ['box', 'Box'], ['heart', 'Heart'], ['bolt', 'Bolt']
+  ];
 
   const $ = (sel, ctx = document) => ctx.querySelector(sel);
   const currentPage = () => {
@@ -27,6 +31,8 @@
   const NAV = [
     { icon: 'chart', label: 'Dashboard', href: 'admin.html' },
     { icon: 'box', label: 'Products', href: 'admin-products.html' },
+    { icon: 'tag', label: 'Categories', href: 'admin-categories.html' },
+    { icon: 'sparkles', label: 'Add updates', href: 'admin-updates.html' },
     { icon: 'plus', label: 'Publish product', href: 'admin-publish.html' }
   ];
 
@@ -58,6 +64,7 @@
       </a>
       <nav class="admin-nav" aria-label="Admin navigation">
         ${NAV.map(n => `<a class="admin-nav-link ${n.href === page ? 'is-active' : ''}" href="${n.href}">${window.UI.icon(n.icon)}<span>${n.label}</span></a>`).join('')}
+        <button class="admin-nav-link admin-nav-create" type="button" id="quickCategoryBtn">${window.UI.icon('plus')}<span>Create category</span></button>
       </nav>
       <div class="admin-sidebar-foot">
         <a class="admin-nav-link" href="index.html">${window.UI.icon('eye')}<span>View store</span></a>
@@ -65,6 +72,115 @@
       </div>`;
     const out = $('#signOutBtn', sidebar);
     if (out) out.addEventListener('click', signOut);
+    const quick = $('#quickCategoryBtn', sidebar);
+    if (quick) quick.addEventListener('click', () => {
+      const shell = $('#adminDashboard');
+      if (shell && !isDesktop()) {
+        shell.classList.remove('sidebar-open');
+        const toggle = $('[data-admin-toggle]');
+        if (toggle) toggle.setAttribute('aria-expanded', 'false');
+      }
+      openCategoryModal();
+    });
+  }
+
+  let categoryModalBound = false;
+
+  function closeCategoryModal() {
+    const modal = document.getElementById('adminCategoryModal');
+    if (modal) modal.classList.remove('is-open');
+  }
+
+  function openCategoryModal() {
+    let modal = document.getElementById('adminCategoryModal');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'adminCategoryModal';
+      modal.className = 'admin-modal';
+      modal.innerHTML = `
+        <div class="admin-modal-backdrop" data-modal-close></div>
+        <div class="admin-modal-card" role="dialog" aria-modal="true" aria-labelledby="quickCatTitle">
+          <div class="admin-modal-head">
+            <span class="panel-title" id="quickCatTitle"><span class="pt-ico">${window.UI.icon('plus')}</span> New category</span>
+            <button class="admin-modal-close" type="button" data-modal-close aria-label="Close">${window.UI.icon('close')}</button>
+          </div>
+          <form id="quickCategoryForm" novalidate>
+            <div class="field">
+              <label for="quickCatLabel">Category name</label>
+              <input class="input" id="quickCatLabel" type="text" maxlength="60" placeholder="e.g. Shoes" required>
+            </div>
+            <div class="field">
+              <label for="quickCatSlug">Slug (optional)</label>
+              <input class="input" id="quickCatSlug" type="text" maxlength="60" placeholder="auto-generated">
+            </div>
+            <div class="field">
+              <label for="quickCatIcon">Icon</label>
+              <select class="input" id="quickCatIcon"></select>
+            </div>
+            <p class="field-hint">New categories appear in the publish form and on the storefront filter bar.</p>
+            <div class="form-actions">
+              <button class="btn btn-primary" type="submit" id="quickCatSubmit">Create category</button>
+              <button class="btn btn-ghost" type="button" data-modal-close>Cancel</button>
+            </div>
+          </form>
+        </div>`;
+      document.body.appendChild(modal);
+    }
+    if (!categoryModalBound) {
+      categoryModalBound = true;
+      modal.addEventListener('click', (e) => {
+        if (e.target.closest('[data-modal-close]')) closeCategoryModal();
+      });
+      const form = modal.querySelector('#quickCategoryForm');
+      if (form) form.addEventListener('submit', submitQuickCategory);
+    }
+    const iconSelect = modal.querySelector('#quickCatIcon');
+    if (iconSelect && !iconSelect.options.length) {
+      iconSelect.innerHTML = CATEGORY_ICONS
+        .map(([value, label]) => `<option value="${value}">${label}</option>`).join('');
+      iconSelect.value = 'tag';
+    }
+    modal.classList.add('is-open');
+    const nameInput = modal.querySelector('#quickCatLabel');
+    if (nameInput) setTimeout(() => nameInput.focus(), 40);
+  }
+
+  async function submitQuickCategory(e) {
+    e.preventDefault();
+    const modal = document.getElementById('adminCategoryModal');
+    if (!modal) return;
+    const labelEl = modal.querySelector('#quickCatLabel');
+    const slugEl = modal.querySelector('#quickCatSlug');
+    const iconEl = modal.querySelector('#quickCatIcon');
+    const btn = modal.querySelector('#quickCatSubmit');
+    const label = labelEl.value.trim();
+    if (!label) {
+      window.UI.toast('Enter a category name.', 'error');
+      labelEl.focus();
+      return;
+    }
+    if (btn) btn.disabled = true;
+    try {
+      const cat = await window.CATALOG.addCategory({
+        label,
+        slug: slugEl.value.trim(),
+        icon: iconEl.value || 'tag'
+      });
+      closeCategoryModal();
+      modal.querySelector('#quickCategoryForm').reset();
+      if (iconEl) iconEl.value = 'tag';
+      window.dispatchEvent(new CustomEvent('catalog:categories-changed', {
+        detail: { slug: cat.slug, label: cat.label }
+      }));
+      window.UI.toast(`“${cat.label}” created.`, 'success');
+      if (window.CATALOG.categoriesLocalOnly) {
+        window.UI.toast('Saved locally — run supabase/setup.sql to sync storefront-wide.', 'info');
+      }
+    } catch (err) {
+      window.UI.toast((err && err.message) || 'Could not create the category.', 'error');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
   }
 
   function showAuth() {
@@ -105,6 +221,7 @@
   async function signOut() {
     try { if (window.SB) await window.SB.auth.signOut(); } catch (e) {}
     sessionStorage.removeItem(SESSION_KEY);
+    closeCategoryModal();
     window.UI.toast('Signed out.', 'info');
     showAuth();
   }
@@ -145,6 +262,7 @@
       if (e.key === 'Escape') {
         shell.classList.remove('sidebar-open');
         closeNotifications();
+        closeCategoryModal();
         sync();
       }
     });
@@ -246,6 +364,9 @@
     writeNotifications(list);
     renderNotifications();
     if (!(options && options.silent) && window.UI) window.UI.toast(message, type || 'info');
+    window.dispatchEvent(new CustomEvent('admin:activity', {
+      detail: { message, type: type || 'info', time: Date.now() }
+    }));
   }
 
   function initAuth() {
@@ -317,16 +438,9 @@
         return;
       }
 
-      if (email === DEFAULT_EMAIL && password === DEFAULT_PASSWORD) {
-        failedAttempts = 0;
-        sessionStorage.setItem(SESSION_KEY, name);
-        window.UI.toast(`Welcome back, ${name}!`, 'success');
-        await showDashboard();
-      } else {
-        failedAttempts++;
-        if (failedAttempts >= 5) startLock();
-        else setError(`Invalid credentials. Attempts: ${failedAttempts}/5`);
-      }
+      failedAttempts++;
+      if (failedAttempts >= 5) startLock();
+      else setError('Admin sign-in requires a connection to Supabase.');
     });
   }
 
@@ -343,8 +457,9 @@
   }
 
   window.ADMIN = {
-    CAT_COLORS, NAV, getProducts, setFlash, consumeFlash, notify,
-    showAuth, showDashboard, signOut, download, currentPage
+    CAT_COLORS, CATEGORY_ICONS, NAV, getProducts, setFlash, consumeFlash, notify,
+    showAuth, showDashboard, signOut, download, currentPage,
+    openCategoryModal, closeCategoryModal
   };
 
   document.addEventListener('DOMContentLoaded', () => {

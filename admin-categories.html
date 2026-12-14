@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="StylePoint Admin — manage storefront categories.">
+  <title>StylePoint — Categories</title>
+  <link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+  <div class="scroll-progress" id="scrollProgress"></div>
+
+  <!-- ============ AUTH ============ -->
+  <div class="auth-screen" id="authScreen">
+    <div class="auth-card">
+      <div class="auth-logo">
+        <span class="brand-mark">S</span>
+        <span class="brand-text" style="font-family:var(--display);font-size:22px;font-weight:700">StylePoint</span>
+      </div>
+      <div class="auth-head">
+        <h1>Admin console</h1>
+        <p>Sign in to manage your storefront.</p>
+      </div>
+      <div class="auth-error" id="authError">Invalid credentials. Please try again.</div>
+      <form id="loginForm">
+        <div class="field">
+          <label for="adminName">Full name</label>
+          <input class="input" id="adminName" type="text" placeholder="Admin">
+        </div>
+        <div class="field">
+          <label for="adminEmail">Email</label>
+          <input class="input" id="adminEmail" type="email" placeholder="you@example.com" required>
+        </div>
+        <div class="field">
+          <label for="adminPassword">Password</label>
+          <input class="input" id="adminPassword" type="password" placeholder="Your password" required>
+        </div>
+        <button class="btn btn-primary btn-block btn-lg" type="submit" id="signInBtn">Sign in</button>
+      </form>
+      <div class="auth-hint">
+        Secure admin access via Supabase Auth
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ CATEGORIES ============ -->
+  <div class="admin-shell" id="adminDashboard" style="display:none">
+    <aside class="admin-sidebar" id="adminSidebar"></aside>
+    <div class="admin-overlay" id="adminOverlay"></div>
+
+    <div class="admin-body">
+      <header class="admin-topbar">
+        <div class="admin-topbar-inner">
+          <button class="admin-menu-btn" type="button" data-admin-toggle aria-label="Toggle menu" aria-expanded="false">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+          </button>
+          <div class="admin-user">
+            <span class="avatar" id="userAvatar">A</span>
+            <span>Welcome, <strong id="adminNameDisplay">Admin</strong></span>
+          </div>
+          <div class="admin-notify">
+            <button class="admin-notify-btn" type="button" id="adminNotifyBtn" aria-label="Notifications" aria-expanded="false">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
+              <span class="admin-notify-badge" id="adminNotifyBadge" hidden>0</span>
+            </button>
+            <div class="admin-notify-panel" id="adminNotifyPanel" hidden>
+              <div class="admin-notify-head"><span>Notifications</span><button class="admin-notify-clear" type="button" id="adminNotifyClear">Clear</button></div>
+              <ul class="admin-notify-list" id="adminNotifyList"></ul>
+            </div>
+          </div>
+          <a class="btn btn-ghost" href="index.html" style="padding:9px 16px">View store</a>
+        </div>
+      </header>
+
+      <main class="admin-main">
+        <div class="admin-head reveal">
+          <div>
+            <span class="section-eyebrow">Catalog</span>
+            <h1>Categories</h1>
+            <p>Create categories and control the filters shoppers see.</p>
+          </div>
+          <a class="btn btn-primary" href="admin-publish.html">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+            Publish product
+          </a>
+        </div>
+
+        <div class="panel reveal">
+          <div class="panel-head">
+            <span class="panel-title">
+              <span class="pt-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12l9-9h9v9l-9 9z"/><circle cx="16" cy="8" r="1.4"/></svg></span>
+              New category
+            </span>
+            <span class="panel-sub">Shown in the storefront filter bar</span>
+          </div>
+
+          <form id="categoryForm" novalidate>
+            <div class="form-grid">
+              <div class="field full">
+                <label for="catLabel">Category name</label>
+                <input class="input" id="catLabel" type="text" placeholder="e.g. Shoes" maxlength="60" required>
+              </div>
+              <div class="field">
+                <label for="catSlug">Slug (optional)</label>
+                <input class="input" id="catSlug" type="text" placeholder="auto-generated" maxlength="60">
+              </div>
+              <div class="field">
+                <label for="catIcon">Icon</label>
+                <select class="input" id="catIcon"></select>
+              </div>
+              <div class="field full">
+                <span class="field-hint">Categories that still contain products cannot be deleted. Move or delete those products first.</span>
+              </div>
+            </div>
+            <div class="form-actions">
+              <button class="btn btn-primary" type="submit" id="catSubmit">Add category</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="panel reveal">
+          <div class="panel-head">
+            <span class="panel-title">
+              <span class="pt-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></span>
+              Storefront categories
+            </span>
+            <span class="panel-sub" id="catCount"></span>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Category</th>
+                  <th>Slug</th>
+                  <th>Products</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="categoriesTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="assets/js/config.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/media.js"></script>
+  <script src="assets/js/ui.js"></script>
+  <script src="assets/js/admin.js"></script>
+  <script>
+    (function () {
+      const UI = window.UI;
+      const field = (id) => document.getElementById(id);
+      const ICONS = window.ADMIN.CATEGORY_ICONS;
+      const esc = (value) => String(value == null ? '' : value).replace(/[&<>"']/g, (c) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[c]));
+
+      function renderIconOptions() {
+        const select = field('catIcon');
+        if (!select) return;
+        select.innerHTML = ICONS.map(([value, label]) => `<option value="${value}">${label}</option>`).join('');
+        select.value = 'tag';
+      }
+
+      function renderTable() {
+        const tbody = field('categoriesTableBody');
+        if (!tbody) return;
+        const cats = window.CATALOG.getCategories();
+        const products = window.CATALOG.getProducts();
+        const countEl = field('catCount');
+        if (countEl) countEl.textContent = `${cats.length} ${cats.length === 1 ? 'category' : 'categories'}${window.CATALOG.categoriesLocalOnly ? ' · saved locally' : ''}`;
+
+        if (!cats.length) {
+          tbody.innerHTML = `<tr><td colspan="4"><div class="empty-state" style="padding:40px"><div class="es-ico">${UI.icon('tag')}</div><h3>No categories yet</h3><p>Add your first category above.</p></div></td></tr>`;
+          return;
+        }
+
+        tbody.innerHTML = cats.map((c) => {
+          const used = products.filter(p => p.category === c.slug).length;
+          const disabled = used ? ' disabled title="Move or delete products in this category first"' : '';
+          return `<tr>
+            <td><div class="table-title"><span class="table-thumb" style="--g1:#7c5cff;--g2:#a78bfa">${UI.icon(c.icon || 'tag')}</span><span>${esc(c.label)}</span></div></td>
+            <td><code>${esc(c.slug)}</code></td>
+            <td>${used}</td>
+            <td><div class="row-actions"><button class="mini-btn danger" type="button" data-delete-cat="${esc(c.slug)}"${disabled}>Delete</button></div></td>
+          </tr>`;
+        }).join('');
+      }
+
+      async function addCategory(e) {
+        e.preventDefault();
+        const label = field('catLabel').value.trim();
+        const slug = field('catSlug').value.trim();
+        const icon = field('catIcon').value || 'tag';
+        if (!label) {
+          UI.toast('Enter a category name.', 'error');
+          return;
+        }
+        const btn = field('catSubmit');
+        if (btn) btn.disabled = true;
+        try {
+          const cat = await window.CATALOG.addCategory({ label, slug, icon });
+          UI.toast(`“${cat.label}” added.`, 'success');
+          field('categoryForm').reset();
+          renderIconOptions();
+          renderTable();
+        } catch (err) {
+          console.error(err);
+          UI.toast((err && err.message) || 'Could not add the category.', 'error');
+        } finally {
+          if (btn) btn.disabled = false;
+        }
+      }
+
+      async function removeCategory(slug) {
+        const cat = window.CATALOG.getCategories().find(c => c.slug === slug);
+        if (!cat) return;
+        if (!confirm(`Delete the “${cat.label}” category?`)) return;
+        try {
+          await window.CATALOG.deleteCategory(slug);
+          UI.toast(`“${cat.label}” deleted.`, 'success');
+          renderTable();
+        } catch (err) {
+          console.error(err);
+          UI.toast((err && err.message) || 'Could not delete the category.', 'error');
+        }
+      }
+
+      window.ADMIN_PAGE = {
+        init() {
+          renderIconOptions();
+          const form = field('categoryForm');
+          if (form) form.addEventListener('submit', addCategory);
+          const tbody = field('categoriesTableBody');
+          if (tbody) tbody.addEventListener('click', (e) => {
+            const btn = e.target.closest('[data-delete-cat]');
+            if (btn && !btn.disabled) removeCategory(btn.getAttribute('data-delete-cat'));
+          });
+          renderTable();
+          window.addEventListener('catalog:categories-changed', renderTable);
+          if (window.CATALOG.categoriesLocalOnly) {
+            UI.toast('Categories table not found in Supabase — changes are saved in this browser. Run supabase/setup.sql to sync storefront-wide.', 'info');
+          }
+        }
+      };
+    })();
+  </script>
+</body>
+</html>

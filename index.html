@@ -122,7 +122,7 @@
         <div>
           <span class="section-eyebrow">Browse by category</span>
           <h2 class="section-title">Find your next favourite</h2>
-          <p class="section-desc">Nine curated collections, refreshed with new finds every week.</p>
+          <p class="section-desc">Curated collections, refreshed with new finds every week.</p>
         </div>
         <a class="section-link" href="category.html">View all categories →</a>
       </div>
@@ -170,6 +170,29 @@
   <script>
     document.addEventListener('DOMContentLoaded', async () => {
       await window.CATALOG.ready();
+      const products = window.CATALOG.getProducts();
+
+      const heroCard = document.querySelector('.hero-card');
+      if (heroCard) {
+        const pick = products.find(p => Array.isArray(p.images) && p.images.length) || products[0];
+        if (pick) {
+          heroCard.setAttribute('href', 'product.html?id=' + encodeURIComponent(pick.id));
+          const media = heroCard.querySelector('.hero-card-media');
+          if (media) {
+            media.innerHTML = window.UI.productMedia(pick);
+            window.UI.hydrateMedia(media);
+          }
+          const title = heroCard.querySelector('h3');
+          if (title) title.textContent = pick.title;
+          const price = heroCard.querySelector('.hc-price');
+          if (price) {
+            price.innerHTML = window.UI.money(pick.price) + (pick.oldPrice ? ` <small>${window.UI.money(pick.oldPrice)}</small>` : '');
+          }
+          const stock = heroCard.querySelector('.pill');
+          if (stock) stock.innerHTML = `<span class="dot"></span> ${pick.stock > 0 ? 'In stock' : 'Sold out'}`;
+        }
+      }
+
       const cats = window.CATALOG.categoriesWithCounts();
       document.getElementById('categoryGrid').innerHTML = cats.map((c, i) => `
         <a class="category-card reveal" style="transition-delay:${i * 40}ms" href="category.html?cat=${c.slug}">
@@ -178,7 +201,6 @@
           <span class="category-count">${c.count} ${c.count === 1 ? 'product' : 'products'}</span>
         </a>`).join('');
 
-      const products = window.CATALOG.getProducts();
       const trending = products.filter(p => p.trending).slice(0, 4);
       const clothing = products.filter(p => p.category === 'clothing');
       const featured = trending.concat(clothing).slice(0, 8);

@@ -4,6 +4,9 @@
   const $$ = (sel, ctx = document) => Array.from(ctx.querySelectorAll(sel));
   const CART_KEY = 'neon_cart';
   const money = (n) => '$' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const escapeHTML = (value) => String(value == null ? '' : value).replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]));
 
   /* ---------- SVG icon set ---------- */
   const ICONS = {
@@ -264,6 +267,10 @@
     if (!el) return;
     const socials = ['x', 'instagram', 'youtube', 'tiktok']
       .map(s => `<a href="#" aria-label="${s}">${icon(s)}</a>`).join('');
+    const cats = (window.CATALOG && typeof window.CATALOG.getCategories === 'function')
+      ? window.CATALOG.getCategories().slice(0, 3)
+      : [];
+    const catLinks = cats.map(c => `<a href="category.html?cat=${encodeURIComponent(c.slug)}">${escapeHTML(c.label)}</a>`).join('');
     el.innerHTML = `<div class="container">
       <div class="footer-grid">
         <div class="footer-brand">
@@ -274,9 +281,7 @@
         <div class="footer-col">
           <h4>Shop</h4>
           <a href="category.html">All products</a>
-          <a href="category.html?cat=tech">Tech &amp; Gadgets</a>
-          <a href="category.html?cat=audio">Audio</a>
-          <a href="category.html?cat=clothing">Clothing</a>
+          ${catLinks}
         </div>
         <div class="footer-col">
           <h4>Company</h4>
@@ -397,11 +402,33 @@
 
     const toggle = $('[data-nav-toggle]');
     if (toggle && header) {
-      toggle.addEventListener('click', () => {
-        header.classList.toggle('nav-open');
-        toggle.setAttribute('aria-expanded', String(header.classList.contains('nav-open')));
+      toggle.innerHTML = '<span class="nav-toggle-bar"></span><span class="nav-toggle-bar"></span><span class="nav-toggle-bar"></span>';
+
+      let overlay = $('.nav-overlay');
+      if (!overlay) {
+        overlay = document.createElement('div');
+        overlay.className = 'nav-overlay';
+        overlay.setAttribute('aria-hidden', 'true');
+        document.body.appendChild(overlay);
+      }
+
+      const setNav = (open) => {
+        header.classList.toggle('nav-open', open);
+        document.body.classList.toggle('nav-open', open);
+        toggle.setAttribute('aria-expanded', String(open));
+        overlay.setAttribute('aria-hidden', String(!open));
+      };
+
+      toggle.addEventListener('click', () => setNav(!header.classList.contains('nav-open')));
+      overlay.addEventListener('click', () => setNav(false));
+      $$('.nav-links a').forEach((a) => a.addEventListener('click', () => setNav(false)));
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && header.classList.contains('nav-open')) setNav(false);
       });
-      $$('.nav-links a').forEach((a) => a.addEventListener('click', () => header.classList.remove('nav-open')));
+      const desktop = window.matchMedia('(min-width: 861px)');
+      const syncNavViewport = () => { if (desktop.matches) setNav(false); };
+      if (desktop.addEventListener) desktop.addEventListener('change', syncNavViewport);
+      else if (desktop.addListener) desktop.addListener(syncNavViewport);
     }
 
     const path = location.pathname.split('/').pop() || 'index.html';
@@ -481,10 +508,27 @@
     document.body.prepend(stage);
   }
 
+  function renderAnnouncements() {
+    const bar = document.querySelector('.announce-bar');
+    const track = bar && bar.querySelector('.marquee-track');
+    if (!bar || !track) return;
+    const updates = (window.CATALOG && window.CATALOG.getUpdates) ? window.CATALOG.getUpdates() : [];
+    if (!updates.length) {
+      bar.hidden = true;
+      track.innerHTML = '';
+      return;
+    }
+    bar.hidden = false;
+    const icons = ['sparkles', 'truck', 'tag'];
+    const items = updates.map((u, i) => `<span>${icon(icons[i % icons.length])} ${escapeHTML(u.text)}</span>`).join('');
+    track.innerHTML = `<div class="marquee-group">${items}</div><div class="marquee-group" aria-hidden="true">${items}</div>`;
+  }
+
   async function init() {
     if (window.CATALOG && window.CATALOG.ready) {
       try { await window.CATALOG.ready(); } catch (e) {}
     }
+    renderAnnouncements();
     initAmbient();
     initHeader();
     initReveal();
@@ -495,7 +539,7 @@
   }
 
   window.UI = {
-    money, stars, icon, art, productMedia, productCard, hydrateMedia,
+    money, stars, icon, art, productMedia, productCard, hydrateMedia, renderAnnouncements,
     init, refreshReveal, toast, addToCart, openCart, closeCart,
     getCart, cartCount
   };

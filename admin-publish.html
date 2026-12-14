@@ -25,21 +25,20 @@
       <form id="loginForm">
         <div class="field">
           <label for="adminName">Full name</label>
-          <input class="input" id="adminName" type="text" placeholder="Admin" required>
+          <input class="input" id="adminName" type="text" placeholder="Admin">
         </div>
         <div class="field">
           <label for="adminEmail">Email</label>
-          <input class="input" id="adminEmail" type="email" placeholder="admin@stylepoint.com" required>
+          <input class="input" id="adminEmail" type="email" placeholder="you@example.com" required>
         </div>
         <div class="field">
           <label for="adminPassword">Password</label>
-          <input class="input" id="adminPassword" type="password" placeholder="Admin@12345" required>
+          <input class="input" id="adminPassword" type="password" placeholder="Your password" required>
         </div>
         <button class="btn btn-primary btn-block btn-lg" type="submit" id="signInBtn">Sign in</button>
       </form>
       <div class="auth-hint">
-        Demo credentials
-        <code>admin@stylepoint.com &nbsp;·&nbsp; Admin@12345</code>
+        Secure admin access via Supabase Auth
       </div>
     </div>
   </div>
@@ -102,7 +101,10 @@
                 <input class="input" id="pTitle" type="text" placeholder="e.g. Aurora ANC Headphones" required>
               </div>
               <div class="field">
-                <label for="pCategory">Category</label>
+                <div class="label-row">
+                  <label for="pCategory">Category</label>
+                  <button class="label-action" type="button" id="newCategoryBtn">+ New</button>
+                </div>
                 <select class="input" id="pCategory"></select>
               </div>
               <div class="field">
@@ -197,8 +199,13 @@
       const removedVideoIds = [];
 
       function buildOptions() {
-        field('pCategory').innerHTML = window.CATALOG.categories
+        const categorySelect = field('pCategory');
+        const previous = categorySelect.value;
+        categorySelect.innerHTML = window.CATALOG.categories
           .map(c => `<option value="${c.slug}">${c.label}</option>`).join('');
+        if (previous && window.CATALOG.categories.some(c => c.slug === previous)) {
+          categorySelect.value = previous;
+        }
         field('pArt').innerHTML = window.CATALOG.artNames
           .map(a => `<option value="${a}">${a}</option>`).join('');
       }
@@ -397,6 +404,7 @@
       async function submit(e) {
         e.preventDefault();
         const data = collect();
+        if (!editingId) data.badge = data.badge || 'New';
         if (!data.title || !data.price || !data.description) {
           UI.toast('Please complete the title, price and description.', 'error');
           return;
@@ -470,6 +478,15 @@
       window.ADMIN_PAGE = {
         init() {
           buildOptions();
+
+          const newCategoryBtn = field('newCategoryBtn');
+          if (newCategoryBtn) newCategoryBtn.addEventListener('click', () => ADMIN.openCategoryModal());
+
+          window.addEventListener('catalog:categories-changed', (e) => {
+            buildOptions();
+            const slug = e.detail && e.detail.slug;
+            if (slug) field('pCategory').value = slug;
+          });
 
           const params = new URLSearchParams(location.search);
           const id = params.get('id');
