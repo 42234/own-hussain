@@ -3,12 +3,34 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="Browse the full StylePoint catalog by category, price and rating.">
+  <meta name="theme-color" content="#08060f">
+  <meta name="description" content="Browse the full StylePoint catalog by category, price and rating. Discover hand-picked tech, home, fitness, beauty and clothing deals with honest reviews and fast shipping.">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+  <meta name="author" content="StylePoint">
   <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
   <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
   <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">
-  <title>StylePoint — Shop All Products</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="sitemap" type="application/xml" title="Sitemap" href="/sitemap.xml">
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link rel="preconnect" href="https://iawulubgxypfxnpphzms.supabase.co">
+  <link rel="preconnect" href="https://ik.imagekit.io">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="StylePoint">
+  <meta property="og:title" content="Shop All Products — Tech, Home, Fitness &amp; Beauty | StylePoint">
+  <meta property="og:description" content="Browse the full StylePoint catalog by category, price and rating. Discover hand-picked tech, home, fitness, beauty and clothing deals with honest reviews and fast shipping.">
+  <meta property="og:url" content="/category">
+  <meta property="og:image" content="assets/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Shop the StylePoint catalog">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Shop All Products — Tech, Home, Fitness &amp; Beauty | StylePoint">
+  <meta name="twitter:description" content="Browse hand-picked tech, home, fitness, beauty and clothing deals with honest reviews and fast shipping.">
+  <meta name="twitter:image" content="assets/og-image.png">
+  <title>Shop All Products — Tech, Home, Fitness &amp; Beauty | StylePoint</title>
   <link rel="stylesheet" href="assets/css/style.css">
+  <script src="assets/js/seo.js" defer></script>
 </head>
 <body>
   <div class="scroll-progress" id="scrollProgress"></div>
@@ -110,7 +132,7 @@
       const params = new URLSearchParams(location.search);
       const PER_PAGE = 10;
       let activeCat = params.get('cat') || 'all';
-      let query = '';
+      let query = params.get('q') || '';
       let sort = 'featured';
       let page = 1;
 
@@ -121,6 +143,9 @@
       const sortEl = document.getElementById('sortSelect');
       const paginationEl = document.getElementById('pagination');
       const heroCount = document.getElementById('heroCount');
+
+      if (searchEl) searchEl.value = query;
+      if (activeCat !== 'all' && !window.CATALOG.categories.some(c => c.slug === activeCat)) activeCat = 'all';
 
       if (heroCount) heroCount.textContent = window.CATALOG.getProducts().length;
 
@@ -159,6 +184,14 @@
           <button class="page-btn page-arrow" type="button" data-page="${page + 1}" aria-label="Next page" ${page >= totalPages ? 'disabled' : ''}>${window.UI.icon('arrow')}</button>`;
       }
 
+      function syncUrl() {
+        const next = new URLSearchParams();
+        if (activeCat !== 'all') next.set('cat', activeCat);
+        if (query) next.set('q', query);
+        const qs = next.toString();
+        try { history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '')); } catch (err) {}
+      }
+
       function apply() {
         let list = window.CATALOG.getProducts();
         if (activeCat !== 'all') list = list.filter(p => p.category === activeCat);
@@ -176,6 +209,7 @@
 
         const catObj = window.CATALOG.categories.find(c => c.slug === activeCat);
         const label = catObj ? catObj.label : activeCat;
+        if (window.SEO) window.SEO.category(catObj, list, { query: query, noindex: !!query });
         const total = list.length;
         const totalPages = Math.max(1, Math.ceil(total / PER_PAGE));
         page = Math.min(Math.max(page, 1), totalPages);
@@ -204,11 +238,12 @@
         if (!btn) return;
         activeCat = btn.getAttribute('data-cat');
         page = 1;
+        syncUrl();
         renderChips();
         apply();
       });
 
-      searchEl.addEventListener('input', (e) => { query = e.target.value.trim(); page = 1; apply(); });
+      searchEl.addEventListener('input', (e) => { query = e.target.value.trim(); page = 1; syncUrl(); apply(); });
       sortEl.addEventListener('change', (e) => { sort = e.target.value; page = 1; apply(); });
 
       if (paginationEl) {
@@ -224,6 +259,7 @@
         });
       }
 
+      syncUrl();
       renderChips();
       apply();
     });

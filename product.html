@@ -3,12 +3,34 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="Product details, gallery and reviews on StylePoint.">
+  <meta name="theme-color" content="#08060f">
+  <meta name="description" content="View product photos, current pricing, features and verified customer reviews on StylePoint. Shop hand-picked deals with secure checkout and fast shipping.">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+  <meta name="author" content="StylePoint">
   <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
   <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
   <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">
-  <title>StylePoint — Product</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="sitemap" type="application/xml" title="Sitemap" href="/sitemap.xml">
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link rel="preconnect" href="https://iawulubgxypfxnpphzms.supabase.co">
+  <link rel="preconnect" href="https://ik.imagekit.io">
+  <meta property="og:type" content="product">
+  <meta property="og:site_name" content="StylePoint">
+  <meta property="og:title" content="Product Details, Photos &amp; Reviews — StylePoint">
+  <meta property="og:description" content="View product photos, current pricing, features and verified customer reviews on StylePoint. Shop hand-picked deals with secure checkout and fast shipping.">
+  <meta property="og:url" content="/product">
+  <meta property="og:image" content="assets/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Product details on StylePoint">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Product Details, Photos &amp; Reviews — StylePoint">
+  <meta name="twitter:description" content="View product photos, current pricing, features and verified customer reviews on StylePoint.">
+  <meta name="twitter:image" content="assets/og-image.png">
+  <title>Product Details, Photos &amp; Reviews — StylePoint</title>
   <link rel="stylesheet" href="assets/css/style.css">
+  <script src="assets/js/seo.js" defer></script>
 </head>
 <body>
   <div class="scroll-progress" id="scrollProgress"></div>
@@ -151,6 +173,9 @@
       const params = new URLSearchParams(location.search);
       const id = params.get('id') || 'p1';
       const product = window.CATALOG.getProduct(id) || window.CATALOG.getProducts()[0];
+      if (product && id !== product.id) {
+        try { history.replaceState(null, '', location.pathname + '?id=' + encodeURIComponent(product.id)); } catch (err) {}
+      }
       const money = window.UI.money;
 
       const zoomOverlay = document.getElementById('zoomOverlay');
@@ -182,6 +207,7 @@
       }[c]));
 
       document.title = `StylePoint — ${product.title}`;
+      if (window.SEO) window.SEO.product(product);
 
       const variants = [
         { g1: product.colors[0], g2: product.colors[1] },

@@ -3,6 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#08060f">
   <meta name="description" content="StylePoint Admin — manage the product catalog.">
   <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
   <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
@@ -57,21 +59,39 @@
           <button class="admin-menu-btn" type="button" data-admin-toggle aria-label="Toggle menu" aria-expanded="false">
             <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
           </button>
-          <div class="admin-user">
-            <span class="avatar" id="userAvatar">A</span>
-            <span>Welcome, <strong id="adminNameDisplay">Admin</strong></span>
-          </div>
-          <div class="admin-notify">
-            <button class="admin-notify-btn" type="button" id="adminNotifyBtn" aria-label="Notifications" aria-expanded="false">
-              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
-              <span class="admin-notify-badge" id="adminNotifyBadge" hidden>0</span>
-            </button>
-            <div class="admin-notify-panel" id="adminNotifyPanel" hidden>
-              <div class="admin-notify-head"><span>Notifications</span><button class="admin-notify-clear" type="button" id="adminNotifyClear">Clear</button></div>
-              <ul class="admin-notify-list" id="adminNotifyList"></ul>
+          <a class="admin-topbar-brand" href="admin.html" aria-label="StylePoint admin console">
+            <span class="brand-mark">S</span>
+            <span class="admin-topbar-brand-text"><strong>StylePoint</strong><small>Admin console</small></span>
+          </a>
+          <nav class="admin-topbar-crumbs" aria-label="Breadcrumb">
+            <a href="admin.html">Console</a>
+            <span class="sep" aria-hidden="true">/</span>
+            <span aria-current="page">Products</span>
+          </nav>
+          <div class="admin-topbar-actions">
+            <a class="admin-quick-action" href="admin-publish.html" aria-label="Add a new product">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+              <span>New product</span>
+            </a>
+            <a class="admin-topbar-store" href="index.html">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l1-5h16l1 5"/><path d="M4 9v10a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V9"/><path d="M9 13h6"/></svg>
+              <span>View store</span>
+            </a>
+            <div class="admin-notify">
+              <button class="admin-notify-btn" type="button" id="adminNotifyBtn" aria-label="Notifications" aria-expanded="false">
+                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
+                <span class="admin-notify-badge" id="adminNotifyBadge" hidden>0</span>
+              </button>
+              <div class="admin-notify-panel" id="adminNotifyPanel" hidden>
+                <div class="admin-notify-head"><span>Notifications</span><button class="admin-notify-clear" type="button" id="adminNotifyClear">Clear</button></div>
+                <ul class="admin-notify-list" id="adminNotifyList"></ul>
+              </div>
+            </div>
+            <div class="admin-user">
+              <span class="avatar" id="userAvatar">A</span>
+              <span class="admin-user-meta"><strong id="adminNameDisplay">Admin</strong><small>Administrator</small></span>
             </div>
           </div>
-          <a class="btn btn-ghost" href="index.html" style="padding:9px 16px">View store</a>
         </div>
       </header>
 
