@@ -524,6 +524,208 @@
     track.innerHTML = `<div class="marquee-group">${items}</div><div class="marquee-group" aria-hidden="true">${items}</div>`;
   }
 
+  /* ---------- Branded page loader ---------- */
+  let pageLoader = null;
+
+  function showLoader(message) {
+    if (!pageLoader) {
+      pageLoader = document.createElement('div');
+      pageLoader.className = 'sp-loader';
+      pageLoader.setAttribute('role', 'status');
+      pageLoader.setAttribute('aria-live', 'polite');
+      pageLoader.innerHTML = `<div class="sp-loader-inner">
+        <div class="sp-loader-mark"><span>S</span><i class="sp-loader-ring"></i><i class="sp-loader-ring sp-loader-ring-2"></i></div>
+        <div class="sp-loader-text">StylePoint</div>
+        <div class="sp-loader-sub">Loading</div>
+      </div>`;
+      document.body.appendChild(pageLoader);
+    }
+    const sub = pageLoader.querySelector('.sp-loader-sub');
+    if (sub && message) sub.textContent = message;
+    requestAnimationFrame(() => pageLoader.classList.add('is-in'));
+  }
+
+  function navigateWithLoader(url, message, delay) {
+    showLoader(message);
+    const wait = typeof delay === 'number' ? delay : 850;
+    setTimeout(() => { window.location.href = url; }, wait);
+  }
+
+  /* ---------- Smart search with live suggestions ---------- */
+  function searchIndex() {
+    return (window.CATALOG && typeof window.CATALOG.getProducts === 'function')
+      ? window.CATALOG.getProducts()
+      : [];
+  }
+
+  function highlightMatch(text, query) {
+    const safe = escapeHTML(text);
+    const q = escapeHTML(String(query || '').trim());
+    if (!q) return safe;
+    const re = new RegExp('(' + q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'ig');
+    return safe.replace(re, '<mark>$1</mark>');
+  }
+
+  function rankProduct(p, q) {
+    const title = String(p.title || '').toLowerCase();
+    const cat = String(p.categoryLabel || p.category || '').toLowerCase();
+    const tags = (Array.isArray(p.tags) ? p.tags : []).join(' ').toLowerCase();
+    const desc = String(p.description || '').toLowerCase();
+    let score = 0;
+    if (title === q) score += 120;
+    else if (title.startsWith(q)) score += 70;
+    else if (title.includes(q)) score += 50;
+    if (cat.includes(q)) score += 24;
+    if (tags.includes(q)) score += 16;
+    if (desc.includes(q)) score += 8;
+    return score;
+  }
+
+  function setupSmartSearch(root, options) {
+    if (!root) return null;
+    const opts = options || {};
+    const input = root.querySelector('.ss-input');
+    const panel = root.querySelector('.ss-panel');
+    if (!input || !panel) return null;
+    const form = root.closest('form') || root;
+    let results = [];
+    let active = -1;
+    let timer = 0;
+
+    function find(query) {
+      const q = String(query || '').trim().toLowerCase();
+      const all = searchIndex();
+      if (!q) {
+        const trending = all.filter((p) => p.trending).slice(0, 6);
+        return trending.length ? trending : all.slice(0, 5);
+      }
+      return all.map((p) => ({ p, s: rankProduct(p, q) }))
+        .filter((x) => x.s > 0)
+        .sort((a, b) => b.s - a.s || (Number(b.p.rating) || 0) - (Number(a.p.rating) || 0))
+        .slice(0, 6)
+        .map((x) => x.p);
+    }
+
+    function itemHTML(p, i) {
+      const images = Array.isArray(p.images) ? p.images.filter(Boolean) : [];
+      const g1 = p.colors ? p.colors[0] : '#7c5cff';
+      const g2 = p.colors ? p.colors[1] : '#a78bfa';
+      const thumb = images.length
+        ? `<span class="ss-thumb has-photo"><img data-media="${escapeHTML(images[0])}" alt="" loading="lazy"></span>`
+        : `<span class="ss-thumb" style="--g1:${g1};--g2:${g2}">${art(p.art)}</span>`;
+      return `<a class="ss-item${i === active ? ' is-active' : ''}" href="product.html?id=${encodeURIComponent(p.id)}" role="option" aria-selected="${i === active}" data-ss-index="${i}">
+        ${thumb}
+        <span class="ss-info"><span class="ss-title">${highlightMatch(p.title, input.value)}</span><span class="ss-cat">${escapeHTML(p.categoryLabel || p.category || '')}</span></span>
+        <span class="ss-price">${money(p.price)}</span>
+      </a>`;
+    }
+
+    function render() {
+      const q = input.value.trim();
+      results = find(q);
+      active = -1;
+      const head = q ? `Matching “${escapeHTML(q)}”` : 'Popular right now';
+      const rows = results.length
+        ? results.map(itemHTML).join('')
+        : `<div class="ss-empty">No products match “${escapeHTML(q)}”. Try another keyword.</div>`;
+      const foot = q
+        ? `<a class="ss-all" href="category.html?q=${encodeURIComponent(q)}">${icon('search')} See all results for “${escapeHTML(q)}”</a>`
+        : `<a class="ss-all" href="category.html">${icon('arrow')} Browse the full catalogue</a>`;
+      panel.innerHTML = `<div class="ss-head">${head}</div>${rows}${foot}`;
+      panel.hidden = false;
+      root.classList.add('is-open');
+      input.setAttribute('aria-expanded', 'true');
+      hydrateMedia(panel);
+    }
+
+    function close() {
+      clearTimeout(timer);
+      panel.hidden = true;
+      root.classList.remove('is-open');
+      input.setAttribute('aria-expanded', 'false');
+      active = -1;
+    }
+
+    function choose(product) {
+      if (!product) return;
+      close();
+      if (typeof opts.onSelect === 'function') {
+        opts.onSelect(product);
+        return;
+      }
+      navigateWithLoader(
+        'product.html?id=' + encodeURIComponent(product.id),
+        'Loading ' + (product.title || 'product')
+      );
+    }
+
+    function submit() {
+      const q = input.value.trim();
+      if (active >= 0 && results[active]) { choose(results[active]); return; }
+      close();
+      input.blur();
+      if (typeof opts.onSearch === 'function') {
+        opts.onSearch(q);
+        return;
+      }
+      const url = q ? 'category.html?q=' + encodeURIComponent(q) : 'category.html';
+      navigateWithLoader(url, q ? 'Searching for “' + q + '”' : 'Opening the catalogue');
+    }
+
+    function move(dir) {
+      if (!results.length) return;
+      active = (active + dir + results.length) % results.length;
+      Array.from(panel.querySelectorAll('.ss-item')).forEach((el, i) => {
+        el.classList.toggle('is-active', i === active);
+        el.setAttribute('aria-selected', String(i === active));
+        if (i === active) el.scrollIntoView({ block: 'nearest' });
+      });
+    }
+
+    input.setAttribute('aria-expanded', 'false');
+    input.setAttribute('autocomplete', 'off');
+    input.addEventListener('input', () => {
+      if (typeof opts.onInput === 'function') opts.onInput(input.value);
+      clearTimeout(timer);
+      timer = setTimeout(render, 90);
+    });
+    input.addEventListener('focus', render);
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown') { e.preventDefault(); if (panel.hidden) render(); else move(1); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); move(-1); }
+      else if (e.key === 'Escape') { close(); }
+      else if (e.key === 'Enter') { e.preventDefault(); submit(); }
+    });
+    form.addEventListener('submit', (e) => { e.preventDefault(); submit(); });
+    panel.addEventListener('mousedown', (e) => { if (e.target.closest('.ss-item')) e.preventDefault(); });
+    panel.addEventListener('click', (e) => {
+      const all = e.target.closest('.ss-all');
+      if (all) {
+        e.preventDefault();
+        close();
+        if (typeof opts.onAll === 'function') { opts.onAll(input.value.trim()); return; }
+        const href = all.getAttribute('href');
+        if (href) navigateWithLoader(href, 'Loading results');
+        return;
+      }
+      const item = e.target.closest('.ss-item');
+      if (!item) return;
+      e.preventDefault();
+      const product = results[Number(item.getAttribute('data-ss-index'))];
+      if (product) choose(product);
+      else if (item.getAttribute('href')) location.href = item.getAttribute('href');
+    });
+    document.addEventListener('click', (e) => { if (!root.contains(e.target)) close(); });
+    return { refresh: render, close };
+  }
+
+  function initSmartSearches() {
+    $$('[data-smart-search]').forEach((root) => {
+      if (root.hasAttribute('data-smart-manual')) return;
+      setupSmartSearch(root);
+    });
+  }
+
   async function init() {
     if (window.CATALOG && window.CATALOG.ready) {
       try { await window.CATALOG.ready(); } catch (e) {}
@@ -536,12 +738,13 @@
     initRipple();
     initCart();
     renderFooter();
+    initSmartSearches();
   }
 
   window.UI = {
     money, stars, icon, art, productMedia, productCard, hydrateMedia, renderAnnouncements,
     init, refreshReveal, toast, addToCart, openCart, closeCart,
-    getCart, cartCount
+    getCart, cartCount, escapeHTML, setupSmartSearch
   };
 
   if (document.readyState === 'loading') {
