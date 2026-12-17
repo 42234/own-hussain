@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#08060f">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="description" content="Sign in or create your StylePoint account to shop curated deals.">
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">
+  <title>Sign in or Register — StylePoint</title>
+  <link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+  <div class="scroll-progress" id="scrollProgress"></div>
+
+  <div class="auth-screen">
+    <div class="auth-card">
+      <a class="auth-logo" href="index.html" aria-label="StylePoint home">
+        <span class="brand-mark">S</span>
+        <span class="brand-text" style="font-family:var(--display);font-size:22px;font-weight:700">StylePoint</span>
+      </a>
+      <div class="auth-head">
+        <h1>Welcome to StylePoint</h1>
+        <p>Create an account or sign in to shop our curated deals.</p>
+      </div>
+
+      <div class="auth-tabs" role="tablist" aria-label="Account access">
+        <button class="auth-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="loginPanel" data-auth-tab="login">Sign in</button>
+        <button class="auth-tab" type="button" role="tab" aria-selected="false" aria-controls="registerPanel" data-auth-tab="register">Create account</button>
+      </div>
+
+      <div class="auth-error" id="authError"></div>
+      <div class="auth-success" id="authSuccess"></div>
+
+      <div id="loginPanel" role="tabpanel">
+        <form id="loginForm" novalidate>
+          <div class="field">
+            <label for="loginEmail">Email</label>
+            <input class="input" id="loginEmail" type="email" placeholder="you@example.com" autocomplete="email" required>
+          </div>
+          <div class="field">
+            <label for="loginPassword">Password</label>
+            <input class="input" id="loginPassword" type="password" placeholder="Your password" autocomplete="current-password" required>
+          </div>
+          <button class="btn btn-primary btn-block btn-lg" type="submit" id="loginBtn">Sign in</button>
+          <p class="auth-switch">New here? <button type="button" data-auth-switch="register">Create your account first</button></p>
+        </form>
+      </div>
+
+      <div id="registerPanel" role="tabpanel" hidden>
+        <form id="registerForm" novalidate>
+          <div class="field">
+            <label for="registerName">Full name</label>
+            <input class="input" id="registerName" type="text" placeholder="Jane Doe" autocomplete="name" required>
+          </div>
+          <div class="field">
+            <label for="registerEmail">Email</label>
+            <input class="input" id="registerEmail" type="email" placeholder="you@example.com" autocomplete="email" required>
+          </div>
+          <div class="field">
+            <label for="registerPassword">Password</label>
+            <input class="input" id="registerPassword" type="password" placeholder="At least 6 characters" autocomplete="new-password" minlength="6" required>
+          </div>
+          <div class="field">
+            <label for="registerConfirm">Confirm password</label>
+            <input class="input" id="registerConfirm" type="password" placeholder="Repeat your password" autocomplete="new-password" minlength="6" required>
+          </div>
+          <button class="btn btn-primary btn-block btn-lg" type="submit" id="registerBtn">Create account</button>
+          <p class="auth-switch">Already registered? <button type="button" data-auth-switch="login">Sign in instead</button></p>
+        </form>
+      </div>
+
+      <div class="auth-hint">
+        You must register before you can open products.
+        <a href="index.html">Continue browsing</a>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="assets/js/config.js"></script>
+  <script src="assets/js/data.js"></script>
+  <script src="assets/js/ui.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script>
+    document.addEventListener('DOMContentLoaded', async () => {
+      const AUTH = window.AUTH;
+      const errorEl = document.getElementById('authError');
+      const successEl = document.getElementById('authSuccess');
+      const loginPanel = document.getElementById('loginPanel');
+      const registerPanel = document.getElementById('registerPanel');
+      const tabs = Array.from(document.querySelectorAll('[data-auth-tab]'));
+
+      function setMessage(el, message, show) {
+        if (!el) return;
+        el.textContent = message || '';
+        el.classList.toggle('is-visible', !!show && !!message);
+      }
+
+      function setTab(name) {
+        const login = name !== 'register';
+        loginPanel.hidden = !login;
+        registerPanel.hidden = login;
+        tabs.forEach((tab) => {
+          const active = tab.getAttribute('data-auth-tab') === (login ? 'login' : 'register');
+          tab.classList.toggle('is-active', active);
+          tab.setAttribute('aria-selected', String(active));
+        });
+        setMessage(errorEl, '', false);
+        const first = (login ? loginPanel : registerPanel).querySelector('input');
+        if (first) setTimeout(() => first.focus(), 60);
+      }
+
+      tabs.forEach((tab) => tab.addEventListener('click', () => setTab(tab.getAttribute('data-auth-tab'))));
+      document.querySelectorAll('[data-auth-switch]').forEach((btn) => {
+        btn.addEventListener('click', () => setTab(btn.getAttribute('data-auth-switch')));
+      });
+
+      await AUTH.ready;
+      if (AUTH.isAuthed()) {
+        location.replace(AUTH.nextFromQuery());
+        return;
+      }
+
+      const loginForm = document.getElementById('loginForm');
+      loginForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        setMessage(errorEl, '', false);
+        setMessage(successEl, '', false);
+        const email = document.getElementById('loginEmail').value.trim();
+        const password = document.getElementById('loginPassword').value;
+        if (!email || !password) {
+          setMessage(errorEl, 'Enter your email and password.', true);
+          return;
+        }
+        const btn = document.getElementById('loginBtn');
+        btn.disabled = true;
+        btn.textContent = 'Signing in...';
+        try {
+          await AUTH.signIn(email, password);
+          location.replace(AUTH.nextFromQuery());
+        } catch (err) {
+          const message = String((err && err.message) || '');
+          if (/email not confirmed/i.test(message)) {
+            setMessage(errorEl, 'Please confirm your email address first. Check your inbox for the confirmation link.', true);
+          } else if (/invalid login credentials/i.test(message) || !message) {
+            setMessage(errorEl, "You don't have an account with this info. Please register yourself with this info.", true);
+          } else {
+            setMessage(errorEl, message, true);
+          }
+        } finally {
+          btn.disabled = false;
+          btn.textContent = 'Sign in';
+        }
+      });
+
+      const registerForm = document.getElementById('registerForm');
+      registerForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        setMessage(errorEl, '', false);
+        setMessage(successEl, '', false);
+        const name = document.getElementById('registerName').value.trim();
+        const email = document.getElementById('registerEmail').value.trim();
+        const password = document.getElementById('registerPassword').value;
+        const confirm = document.getElementById('registerConfirm').value;
+
+        if (!name) { setMessage(errorEl, 'Please enter your full name.', true); return; }
+        if (!email) { setMessage(errorEl, 'Please enter your email.', true); return; }
+        if (password.length < 6) { setMessage(errorEl, 'Use a password with at least 6 characters.', true); return; }
+        if (password !== confirm) { setMessage(errorEl, 'Passwords do not match.', true); return; }
+
+        const btn = document.getElementById('registerBtn');
+        btn.disabled = true;
+        btn.textContent = 'Creating account...';
+        try {
+          await AUTH.signUp(name, email, password);
+          location.replace(AUTH.nextFromQuery());
+        } catch (err) {
+          const message = String((err && err.message) || '');
+          if (/already registered|already exists/i.test(message)) {
+            setMessage(errorEl, 'An account already exists with this email. Please sign in instead.', true);
+          } else {
+            setMessage(errorEl, message || 'Could not create your account. Please try again.', true);
+          }
+        } finally {
+          btn.disabled = false;
+          btn.textContent = 'Create account';
+        }
+      });
+
+      setTab('login');
+    });
+  </script>
+</body>
+</html>

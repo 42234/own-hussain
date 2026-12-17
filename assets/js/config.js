@@ -5,5 +5,6 @@ window.STYLEPOINT_CONFIG = {
   SUPABASE_ANON_KEY: 'sb_publishable_IpjYCaoZlzCigJsjmA_PSg_s6u-gy7-',
   MEDIA_BUCKET_PRODUCT: 'product-media',
   MEDIA_BUCKET_REVIEW: 'review-media',
-  VIDEO_LIMIT: 50 * 1024 * 1024
+  VIDEO_LIMIT: 50 * 1024 * 1024,
+  AUTH_API: false
 };

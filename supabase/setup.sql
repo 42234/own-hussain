@@ -211,7 +211,9 @@ values
   ('product-media', 'product-media', true, 52428800,
     array['image/jpeg','image/png','image/webp','image/gif','image/avif','image/bmp','image/heic','image/heif','image/tiff','image/svg+xml','video/mp4','video/webm','video/quicktime','video/x-msvideo','video/x-matroska','video/ogg','video/3gpp','video/x-flv','video/x-ms-wmv']),
   ('review-media', 'review-media', true, 10485760,
-    array['image/jpeg','image/png','image/webp','image/gif','image/avif','image/bmp','image/heic','image/heif','image/tiff','image/svg+xml'])
+    array['image/jpeg','image/png','image/webp','image/gif','image/avif','image/bmp','image/heic','image/heif','image/tiff','image/svg+xml']),
+  ('avatars', 'avatars', true, 5242880,
+    array['image/jpeg','image/png','image/webp','image/gif','image/avif','image/bmp','image/heic','image/heif','image/tiff'])
 on conflict (id) do update
 set public = excluded.public,
     file_size_limit = excluded.file_size_limit,
@@ -233,6 +235,20 @@ drop policy if exists "review media upload" on storage.objects;
 create policy "review media upload" on storage.objects for insert to anon, authenticated with check (bucket_id = 'review-media');
 drop policy if exists "review media delete" on storage.objects;
 create policy "review media delete" on storage.objects for delete to authenticated using (bucket_id = 'review-media' and public.is_admin());
+
+-- Customer profile avatars: public read, owner can upload/update/delete their own folder
+drop policy if exists "avatars read" on storage.objects;
+create policy "avatars read" on storage.objects for select using (bucket_id = 'avatars');
+drop policy if exists "avatars upload own" on storage.objects;
+create policy "avatars upload own" on storage.objects for insert to authenticated
+  with check (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
+drop policy if exists "avatars update own" on storage.objects;
+create policy "avatars update own" on storage.objects for update to authenticated
+  using (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text)
+  with check (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
+drop policy if exists "avatars delete own" on storage.objects;
+create policy "avatars delete own" on storage.objects for delete to authenticated
+  using (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
 
 -- Seed default categories (only when the table is empty) ------
 insert into public.categories (slug, label, icon)
@@ -284,6 +300,33 @@ where not exists (select 1 from public.announcements);
 update auth.users
 set email_confirmed_at = coalesce(email_confirmed_at, now())
 where lower(email) = 'hirahussain@gmail.com';
+
+-- Instant customer sign-up ------------------------------------
+-- Marks new email/password accounts as confirmed immediately so customers can
+-- sign in right after registering. Safe to re-run.
+create or replace function public.auto_confirm_customer()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if new.email_confirmed_at is null then
+    new.email_confirmed_at = now();
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists auto_confirm_customer on auth.users;
+create trigger auto_confirm_customer
+before insert on auth.users
+for each row execute function public.auto_confirm_customer();
+
+-- Confirm any accounts created before the trigger existed (safe to re-run).
+update auth.users
+set email_confirmed_at = coalesce(email_confirmed_at, now())
+where email_confirmed_at is null;
 
 -- Realtime ---------------------------------------------------
 -- Enable Postgres change streams for the dashboard live activity feed.
