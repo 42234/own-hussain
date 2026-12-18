@@ -319,6 +319,7 @@
           });
           renderTable();
           window.addEventListener('catalog:categories-changed', renderTable);
+          document.addEventListener('catalog:updated', renderTable);
           if (window.CATALOG.categoriesLocalOnly) {
             UI.toast('Categories table not found in Supabase — changes are saved in this browser. Run supabase/setup.sql to sync storefront-wide.', 'info');
           }

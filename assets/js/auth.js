@@ -143,6 +143,10 @@
     session = data.session || null;
     user = data.user || (session ? session.user : null);
     renderNav();
+    if (window.CATALOG && typeof window.CATALOG.logActivity === 'function') {
+      const display = (user && user.user_metadata && user.user_metadata.full_name) || normalized;
+      window.CATALOG.logActivity('user_signin', 'user', user && user.id, `${display} signed in`, { email: normalized });
+    }
     return data;
   }
 
@@ -184,6 +188,9 @@
       const instant = await tryInstantRegister(fullName, normalized, password);
       if (instant.ok) {
         const result = await signIn(normalized, password);
+        if (window.CATALOG && typeof window.CATALOG.logActivity === 'function') {
+          window.CATALOG.logActivity('user_signup', 'user', result.user && result.user.id, `${fullName || normalized} created an account`, { email: normalized });
+        }
         return { user: result.user, session: result.session, instant: true };
       }
     }
@@ -203,6 +210,9 @@
       session = data.session;
       user = data.user || data.session.user;
       renderNav();
+      if (window.CATALOG && typeof window.CATALOG.logActivity === 'function') {
+        window.CATALOG.logActivity('user_signup', 'user', user && user.id, `${fullName || normalized} created an account`, { email: normalized });
+      }
       return data;
     }
 

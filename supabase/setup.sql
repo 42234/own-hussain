@@ -80,6 +80,19 @@ create table if not exists public.review_likes (
 alter table public.review_likes drop constraint if exists review_likes_client_len;
 alter table public.review_likes add constraint review_likes_client_len check (char_length(client_id) between 8 and 64) not valid;
 
+-- Activity log (every storefront/admin action for live analytics) ----
+create table if not exists public.activity_log (
+  id uuid primary key default gen_random_uuid(),
+  event text not null,
+  entity text not null default '',
+  entity_id text,
+  label text not null default '',
+  meta jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
+);
+create index if not exists activity_log_created_at_idx on public.activity_log(created_at desc);
+create index if not exists activity_log_event_idx on public.activity_log(event);
+
 -- Admin check -------------------------------------------------
 -- Keep this email in sync with the ADMIN_EMAIL Vercel env var.
 create or replace function public.is_admin()
@@ -99,6 +112,7 @@ alter table public.categories enable row level security;
 alter table public.announcements enable row level security;
 alter table public.reviews enable row level security;
 alter table public.review_likes enable row level security;
+alter table public.activity_log enable row level security;
 
 drop policy if exists "products read" on public.products;
 create policy "products read" on public.products for select using (true);
@@ -156,6 +170,16 @@ create policy "reviews update admin" on public.reviews for update to authenticat
 drop policy if exists "reviews delete admin" on public.reviews;
 create policy "reviews delete admin" on public.reviews for delete to authenticated using (public.is_admin());
 
+drop policy if exists "review_likes read" on public.review_likes;
+create policy "review_likes read" on public.review_likes for select using (true);
+
+drop policy if exists "activity_log insert public" on public.activity_log;
+create policy "activity_log insert public" on public.activity_log for insert to anon, authenticated with check (true);
+drop policy if exists "activity_log read admin" on public.activity_log;
+create policy "activity_log read admin" on public.activity_log for select to authenticated using (public.is_admin());
+drop policy if exists "activity_log delete admin" on public.activity_log;
+create policy "activity_log delete admin" on public.activity_log for delete to authenticated using (public.is_admin());
+
 -- Table privileges (PostgREST needs these in addition to RLS) ---
 grant usage on schema public to anon, authenticated;
 grant select on public.products to anon, authenticated;
@@ -167,6 +191,9 @@ grant insert, update, delete on public.announcements to authenticated;
 grant select on public.reviews to anon, authenticated;
 grant insert on public.reviews to anon, authenticated;
 grant insert, update, delete on public.reviews to authenticated;
+grant insert on public.activity_log to anon, authenticated;
+grant select, delete on public.activity_log to authenticated;
+grant select on public.review_likes to anon, authenticated;
 
 -- Atomic like toggle -----------------------------------------
 create or replace function public.toggle_review_like(p_review_id text, p_client_id text)
@@ -336,12 +363,14 @@ alter table public.categories replica identity full;
 alter table public.announcements replica identity full;
 alter table public.affiliate_clicks replica identity full;
 alter table public.chat_messages replica identity full;
+alter table public.review_likes replica identity full;
+alter table public.activity_log replica identity full;
 
 do $$
 declare
   t text;
 begin
-  foreach t in array array['products', 'reviews', 'categories', 'announcements', 'affiliate_clicks', 'chat_messages'] loop
+  foreach t in array array['products', 'reviews', 'categories', 'announcements', 'affiliate_clicks', 'chat_messages', 'review_likes', 'activity_log'] loop
     begin
       execute format('alter publication supabase_realtime add table public.%I', t);
     exception

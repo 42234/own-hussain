@@ -373,6 +373,9 @@
           }
 
           renderTable(search ? search.value : '');
+          document.addEventListener('catalog:updated', () => {
+            renderTable(search ? search.value : '');
+          });
         }
       };
     })();

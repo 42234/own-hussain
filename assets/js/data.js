@@ -257,6 +257,31 @@
     return code === 'PGRST205' || code === '42P01' || /could not find the table|does not exist/i.test(message);
   }
 
+  let activityWarned = false;
+  async function logActivity(event, entity, entityId, label, meta) {
+    if (!SB || !event) return;
+    try {
+      const { error } = await SB.from('activity_log').insert({
+        event: String(event),
+        entity: String(entity || ''),
+        entity_id: entityId == null || entityId === '' ? null : String(entityId),
+        label: String(label || '').slice(0, 240),
+        meta: meta && typeof meta === 'object' ? meta : {}
+      });
+      if (!error) return;
+      if (isMissingRelation(error)) {
+        if (!activityWarned) {
+          activityWarned = true;
+          console.warn('activity_log table missing; run supabase/setup.sql to enable live analytics.', error);
+        }
+        return;
+      }
+      console.warn('Activity log failed', error);
+    } catch (err) {
+      console.warn('Activity log failed', err);
+    }
+  }
+
   function localCategories() {
     const saved = readLS(LS_CATEGORIES);
     if (Array.isArray(saved)) {
@@ -440,6 +465,7 @@
     const next = [clean].concat(getProducts().filter(p => p.id !== clean.id));
     productCache = next;
     writeLS(LS_PRODUCTS, next);
+    await logActivity('product_created', 'product', clean.id, `Added product “${clean.title}”`, { title: clean.title, category: clean.category });
     return clean;
   }
 
@@ -460,13 +486,15 @@
     const next = current.map(p => p.id === clean.id ? clean : p);
     productCache = next;
     writeLS(LS_PRODUCTS, next);
+    await logActivity('product_updated', 'product', clean.id, `Updated product “${clean.title}”`, { title: clean.title, category: clean.category });
     return clean;
   }
 
   async function deleteProduct(id) {
     const target = String(id || '');
     const current = getProducts();
-    if (!current.some(p => p.id === target)) throw new Error('Product not found.');
+    const targetProduct = current.find(p => p.id === target);
+    if (!targetProduct) throw new Error('Product not found.');
     if (SB) {
       const { data, error } = await SB.from('products')
         .delete()
@@ -486,6 +514,7 @@
     const remainingReviews = allReviews().filter(r => r.productId !== target);
     reviewCache = remainingReviews;
     writeLS(LS_REVIEWS, remainingReviews);
+    await logActivity('product_deleted', 'product', target, `Deleted product “${targetProduct.title}”`, { title: targetProduct.title, category: targetProduct.category });
     return true;
   }
 
@@ -560,6 +589,7 @@
     const next = current.concat([created]);
     categoryCache = next;
     writeLS(LS_CATEGORIES, next);
+    await logActivity('category_created', 'category', created.slug, `Added category “${created.label}”`, { slug: created.slug });
     return created;
   }
 
@@ -592,13 +622,15 @@
       productCache = relabeled;
       writeLS(LS_PRODUCTS, relabeled);
     }
+    await logActivity('category_updated', 'category', target, `Renamed category “${existing.label}” to “${label}”`, { slug: target, previous: existing.label });
     return updated;
   }
 
   async function deleteCategory(slug) {
     const target = String(slug || '');
     const current = getCategories();
-    if (!current.some(c => c.slug === target)) throw new Error('Category not found.');
+    const targetCategory = current.find(c => c.slug === target);
+    if (!targetCategory) throw new Error('Category not found.');
     const used = getProducts().filter(p => p.category === target).length;
     if (used) {
       throw new Error(`Move or delete ${used} product${used === 1 ? '' : 's'} in this category first.`);
@@ -627,6 +659,7 @@
     const next = current.filter(c => c.slug !== target);
     categoryCache = next;
     writeLS(LS_CATEGORIES, next);
+    await logActivity('category_deleted', 'category', target, `Deleted category “${targetCategory.label}”`, { slug: target });
     return true;
   }
 
@@ -720,6 +753,7 @@
     const next = current.concat([created]);
     updateCache = next;
     writeLS(LS_UPDATES, next);
+    await logActivity('update_created', 'update', created.id, `Posted store update: “${value.slice(0, 100)}”`, { id: created.id });
     return created;
   }
 
@@ -757,12 +791,14 @@
     const next = current.map((u) => u.id === id ? { ...u, text: value } : u);
     updateCache = next;
     writeLS(LS_UPDATES, next);
+    await logActivity('update_edited', 'update', id, `Edited store update: “${value.slice(0, 100)}”`, { id });
     return next;
   }
 
   async function deleteUpdate(id) {
     const current = getUpdates();
-    if (!current.some((u) => u.id === id)) throw new Error('Update not found.');
+    const targetUpdate = current.find((u) => u.id === id);
+    if (!targetUpdate) throw new Error('Update not found.');
     if (SB && updatesCloud) {
       try {
         const { data, error } = await SB.from('announcements')
@@ -788,6 +824,7 @@
     const next = current.filter((u) => u.id !== id);
     updateCache = next;
     writeLS(LS_UPDATES, next);
+    await logActivity('update_deleted', 'update', id, `Deleted store update: “${targetUpdate.text.slice(0, 100)}”`, { id });
     return next;
   }
 
@@ -864,22 +901,47 @@
         })
         .catch(() => {});
     }
+    if (willLike) {
+      const product = getProduct(review.productId);
+      logActivity('review_liked', 'review', id, `Liked a review${product ? ` on “${product.title}”` : ''}`, { productId: review.productId });
+    }
     return { likes: review.likes, liked: willLike };
   }
 
-  function addReview(review) {
+  async function bumpProductReviewStats(review) {
+    const product = getProduct(review.productId);
+    if (!product) return;
+    const prevCount = Number(product.reviews) || 0;
+    const prevRating = Number(product.rating) || 0;
+    const count = prevCount + 1;
+    const avg = (prevRating * prevCount + Number(review.rating || 0)) / count;
+    const updated = { ...product, reviews: count, rating: Math.round(avg * 10) / 10 };
+    const next = getProducts().map(p => p.id === updated.id ? updated : p);
+    productCache = next;
+    writeLS(LS_PRODUCTS, next);
+    if (!SB) return;
+    const { error } = await SB.from('products')
+      .update({ rating: updated.rating, reviews: updated.reviews })
+      .eq('id', updated.id);
+    if (error) console.warn('Product review stats update failed', error);
+  }
+
+  async function addReview(review) {
     reviewCache = allReviews();
     reviewCache.unshift(review);
     writeLS(LS_REVIEWS, reviewCache);
-    if (!SB) return Promise.resolve(review);
-    return SB.from('reviews').insert(toReviewRow(review)).then(({ error }) => {
+    if (SB) {
+      const { error } = await SB.from('reviews').insert(toReviewRow(review));
       if (error) {
         reviewCache = reviewCache.filter(r => r.id !== review.id);
         writeLS(LS_REVIEWS, reviewCache);
         throw error;
       }
-      return review;
-    });
+    }
+    await bumpProductReviewStats(review);
+    const product = getProduct(review.productId);
+    await logActivity('review_created', 'review', review.id, `${review.name || 'A shopper'} left a ${review.rating}★ review${product ? ` on “${product.title}”` : ''}`, { productId: review.productId, rating: review.rating });
+    return review;
   }
 
   function categoriesWithCounts() {
@@ -923,11 +985,12 @@
     ]);
     if (productRes.error) throw productRes.error;
     if (reviewRes.error) throw reviewRes.error;
-    if (productRes.data && productRes.data.length) {
+    if (Array.isArray(productRes.data)) {
       productCache = productRes.data.map(mapProduct);
       writeLS(LS_PRODUCTS, productCache);
     }
     reviewCache = (reviewRes.data || []).map(mapReview);
+    writeLS(LS_REVIEWS, reviewCache);
   }
 
   function ready() {
@@ -944,6 +1007,31 @@
       console.warn('Supabase refresh failed', err);
     });
     return readyPromise;
+  }
+
+  let realtimeChannel = null;
+  let realtimeTimer = null;
+  const pendingRealtimeTables = new Set();
+  const REALTIME_TABLES = ['products', 'categories', 'announcements', 'reviews', 'review_likes'];
+
+  function scheduleRealtimeRefresh(table) {
+    if (table) pendingRealtimeTables.add(table);
+    clearTimeout(realtimeTimer);
+    realtimeTimer = setTimeout(async () => {
+      const tables = Array.from(pendingRealtimeTables);
+      pendingRealtimeTables.clear();
+      await refresh();
+      document.dispatchEvent(new CustomEvent('catalog:updated', { detail: { tables } }));
+    }, 250);
+  }
+
+  function initRealtime() {
+    if (!SB || typeof SB.channel !== 'function' || realtimeChannel) return;
+    let channel = SB.channel('stylepoint-catalog-realtime');
+    REALTIME_TABLES.forEach((table) => {
+      channel = channel.on('postgres_changes', { event: '*', schema: 'public', table }, () => scheduleRealtimeRefresh(table));
+    });
+    realtimeChannel = channel.subscribe();
   }
 
   async function migrateIfEmpty() {
@@ -1006,6 +1094,10 @@
     ready,
     refresh,
     migrateIfEmpty,
-    hasCloud
+    hasCloud,
+    logActivity,
+    initRealtime
   };
+
+  initRealtime();
 })();

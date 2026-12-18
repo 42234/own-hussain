@@ -115,8 +115,8 @@
           <div>
             <div class="panel reveal">
               <div class="panel-head">
-                <span class="panel-title"><span class="pt-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span> Affiliate clicks</span>
-                <span class="panel-sub">Last 14 days</span>
+                <span class="panel-title"><span class="pt-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span> User activity</span>
+                <span class="panel-sub">Last 14 days · live</span>
               </div>
               <div class="chart-box"><canvas id="clicksChart"></canvas></div>
             </div>
@@ -184,8 +184,11 @@
       const ACTIVITY_KEY = 'neon_admin_activity';
       const NOTIFY_KEY = 'neon_admin_notifications';
       const ACTIVITY_LIMIT = 20;
+      const ACTIVITY_DAYS = 14;
       let activityItems = [];
+      let dbActivityRows = [];
       let dashboardInitialized = false;
+      let liveRefreshTimer = null;
 
       const esc = (value) => String(value == null ? '' : value).replace(/[&<>"']/g, (c) => ({
         '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -289,40 +292,163 @@
         if (chartInstances[key]) { chartInstances[key].destroy(); delete chartInstances[key]; }
       }
 
-      function renderStats() {
+      function activityMeta(event) {
+        const e = String(event || '');
+        if (e === 'product_view' || e === 'affiliate_click' || e === 'search' || e === 'category_view') return 'Storefront';
+        if (e.startsWith('product') || e.startsWith('category')) return 'Catalog';
+        if (e.startsWith('review')) return 'Reviews';
+        if (e.startsWith('update')) return 'Updates';
+        if (e.startsWith('user')) return 'Accounts';
+        return 'Activity';
+      }
+
+      function activityRowText(row) {
+        if (row && row.label) return row.label;
+        const text = String((row && row.event) || 'activity').replace(/_/g, ' ');
+        return text.charAt(0).toUpperCase() + text.slice(1);
+      }
+
+      function localDayKey(date) {
+        const d = date || new Date();
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, '0');
+        const day = String(d.getDate()).padStart(2, '0');
+        return `${y}-${m}-${day}`;
+      }
+
+      function activitySinceIso() {
+        const since = new Date();
+        since.setHours(0, 0, 0, 0);
+        since.setDate(since.getDate() - (ACTIVITY_DAYS - 1));
+        return since.toISOString();
+      }
+
+      function activityCounts() {
         const products = ADMIN.getProducts();
         const reviews = products.reduce((sum, p) => sum + (p.reviews || 0), 0);
-        const clicks = reviews * 2 + products.length * 37;
-        const revenue = Math.round(clicks * 0.92);
-        const stats = [
-          { icon: 'box', num: products.length, label: 'Products listed', glow: 'rgba(167,139,250,.24)', trend: '+2 this week', prefix: '', suffix: '' },
-          { icon: 'sparkles', num: reviews, label: 'Customer reviews', glow: 'rgba(196,181,253,.24)', trend: '+18 today', prefix: '', suffix: '' },
-          { icon: 'chart', num: clicks, label: 'Affiliate clicks', glow: 'rgba(124,92,255,.24)', trend: '+6.4% vs last week', prefix: '', suffix: '' },
-          { icon: 'tag', num: revenue, label: 'Est. earnings', glow: 'rgba(183,157,255,.24)', trend: '+12.8% this month', prefix: '$', suffix: '' }
+        let clicks = 0;
+        let views = 0;
+        let today = 0;
+        const todayKey = localDayKey(new Date());
+        dbActivityRows.forEach((row) => {
+          if (row.event === 'affiliate_click') clicks++;
+          if (row.event === 'product_view') views++;
+          const ts = Date.parse(row.created_at);
+          if (Number.isFinite(ts) && localDayKey(new Date(ts)) === todayKey) today++;
+        });
+        return { products, reviews, clicks, views, today, revenue: Math.round(clicks * 0.92) };
+      }
+
+      async function loadDbActivity() {
+        if (!window.SB) return;
+        try {
+          const { data, error } = await window.SB.from('activity_log')
+            .select('id,event,entity,entity_id,label,meta,created_at')
+            .gte('created_at', activitySinceIso())
+            .order('created_at', { ascending: false })
+            .limit(2000);
+          if (error) {
+            if (!/does not exist|could not find/i.test(String(error.message || ''))) {
+              console.warn('Activity log load failed', error);
+            }
+            return;
+          }
+          dbActivityRows = Array.isArray(data) ? data : [];
+          const known = new Set(activityItems.map((it) => it.id));
+          let changed = false;
+          dbActivityRows.slice(0, ACTIVITY_LIMIT).forEach((row) => {
+            const id = 'log-' + row.id;
+            if (known.has(id)) return;
+            known.add(id);
+            activityItems.push({
+              id,
+              text: row.label || activityRowText(row),
+              meta: activityMeta(row.event) + ' · recorded',
+              time: Date.parse(row.created_at) || Date.now()
+            });
+            changed = true;
+          });
+          if (changed) {
+            activityItems.sort((a, b) => b.time - a.time);
+            activityItems = activityItems.slice(0, ACTIVITY_LIMIT);
+            saveActivity();
+            renderActivity();
+          }
+        } catch (err) {
+          console.warn('Activity log load failed', err);
+        }
+      }
+
+      function addDbActivity(row) {
+        if (!row || !row.id) return;
+        if (dbActivityRows.some((r) => r.id === row.id)) return;
+        dbActivityRows.unshift(row);
+        if (dbActivityRows.length > 2000) dbActivityRows.length = 2000;
+        const id = 'log-' + row.id;
+        if (!activityItems.some((it) => it.id === id)) {
+          activityItems.push({
+            id,
+            text: row.label || activityRowText(row),
+            meta: activityMeta(row.event) + ' · live',
+            time: Date.parse(row.created_at) || Date.now()
+          });
+          activityItems.sort((a, b) => b.time - a.time);
+          activityItems = activityItems.slice(0, ACTIVITY_LIMIT);
+          saveActivity();
+          renderActivity();
+        }
+        scheduleDashboardRefresh();
+      }
+
+      function dashboardVisible() {
+        const shell = document.getElementById('adminDashboard');
+        return !!shell && shell.style.display !== 'none';
+      }
+
+      function scheduleDashboardRefresh() {
+        clearTimeout(liveRefreshTimer);
+        liveRefreshTimer = setTimeout(() => {
+          if (!dashboardVisible()) return;
+          updateRealtimeStats();
+          renderStatus();
+          renderCharts();
+        }, 120);
+      }
+
+      function renderStats() {
+        const stats = activityCounts();
+        const cards = [
+          { icon: 'box', num: stats.products.length, label: 'Products listed', glow: 'rgba(167,139,250,.24)', trend: `${window.CATALOG.categories.length} categories live`, prefix: '', suffix: '' },
+          { icon: 'sparkles', num: stats.reviews, label: 'Customer reviews', glow: 'rgba(196,181,253,.24)', trend: `${stats.today} actions today`, prefix: '', suffix: '' },
+          { icon: 'chart', num: stats.clicks, label: 'Affiliate clicks', glow: 'rgba(124,92,255,.24)', trend: `${stats.views} product views logged`, prefix: '', suffix: '' },
+          { icon: 'tag', num: stats.revenue, label: 'Est. earnings', glow: 'rgba(183,157,255,.24)', trend: `${dbActivityRows.length} recorded actions`, prefix: '$', suffix: '' }
         ];
-        document.getElementById('statsGrid').innerHTML = stats.map(s => `
+        document.getElementById('statsGrid').innerHTML = cards.map(s => `
           <div class="stat-card reveal" style="--stat-glow:${s.glow}">
             <div class="stat-top"><span class="stat-icon">${UI.icon(s.icon)}</span></div>
             <div class="stat-number" data-count="${s.num}" data-prefix="${s.prefix}" data-suffix="${s.suffix}">0</div>
             <div class="stat-label">${s.label}</div>
-            <div class="stat-trend">${TREND_ICON} ${s.trend}</div>
+            <div class="stat-trend">${TREND_ICON} ${esc(s.trend)}</div>
           </div>`).join('');
         UI.refreshReveal();
       }
 
       function updateRealtimeStats() {
-        const products = ADMIN.getProducts();
-        const reviews = products.reduce((sum, p) => sum + (p.reviews || 0), 0);
-        const clicks = reviews * 2 + products.length * 37;
-        const revenue = Math.round(clicks * 0.92);
+        const stats = activityCounts();
         const statsGrid = document.getElementById('statsGrid');
         if (!statsGrid) return;
         const statNumbers = statsGrid.querySelectorAll('.stat-number');
         if (statNumbers.length >= 4) {
-          statNumbers[0].textContent = products.length;
-          statNumbers[1].textContent = reviews;
-          statNumbers[2].textContent = clicks;
-          statNumbers[3].textContent = '$' + revenue;
+          statNumbers[0].textContent = stats.products.length;
+          statNumbers[1].textContent = stats.reviews;
+          statNumbers[2].textContent = stats.clicks;
+          statNumbers[3].textContent = '$' + stats.revenue;
+        }
+        const trends = statsGrid.querySelectorAll('.stat-trend');
+        if (trends.length >= 4) {
+          trends[1].innerHTML = `${TREND_ICON} ${stats.today} actions today`;
+          trends[2].innerHTML = `${TREND_ICON} ${stats.views} product views logged`;
+          trends[3].innerHTML = `${TREND_ICON} ${dbActivityRows.length} recorded actions`;
         }
       }
 
@@ -370,21 +496,34 @@
         const ctx1 = document.getElementById('clicksChart');
         if (ctx1) {
           destroyChart('clicks');
-          const products = ADMIN.getProducts();
-          const totalClicks = products.reduce((sum, p) => sum + (p.reviews || 0) * 2 + 37, 0);
-          const dailyClicks = products.map((p, i) => {
-            const base = (p.reviews || 0) * 2 + 37;
-            return base + (i * 3 % 7);
+          const dayKeys = [];
+          const dayLabels = [];
+          const today = new Date();
+          today.setHours(0, 0, 0, 0);
+          for (let i = ACTIVITY_DAYS - 1; i >= 0; i--) {
+            const day = new Date(today);
+            day.setDate(today.getDate() - i);
+            dayKeys.push(localDayKey(day));
+            dayLabels.push(day.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }));
+          }
+          const perDay = {};
+          dayKeys.forEach((key) => { perDay[key] = 0; });
+          dbActivityRows.forEach((row) => {
+            const ts = Date.parse(row.created_at);
+            if (!Number.isFinite(ts)) return;
+            const key = localDayKey(new Date(ts));
+            if (Object.prototype.hasOwnProperty.call(perDay, key)) perDay[key]++;
           });
+          const dailyActivity = dayKeys.map((key) => perDay[key]);
           const g = ctx1.getContext('2d').createLinearGradient(0, 0, 0, 220);
           g.addColorStop(0, 'rgba(167,139,250,0.35)');
           g.addColorStop(1, 'rgba(167,139,250,0)');
           chartInstances.clicks = new Chart(ctx1, {
             type: 'line',
             data: {
-              labels: Array.from({ length: 14 }, (_, i) => `D${i + 1}`),
+              labels: dayLabels,
               datasets: [{
-                label: 'Clicks', data: dailyClicks, borderColor: '#a78bfa', backgroundColor: g,
+                label: 'User activity', data: dailyActivity, borderColor: '#a78bfa', backgroundColor: g,
                 fill: true, tension: 0.4, borderWidth: 2.5,
                 pointRadius: 0, pointHoverRadius: 5, pointBackgroundColor: '#a78bfa'
               }]
@@ -392,7 +531,7 @@
             options: {
               responsive: true, maintainAspectRatio: false,
               plugins: { legend: { display: false }, tooltip: { backgroundColor: '#14101f', borderColor: 'rgba(242,239,250,0.12)', borderWidth: 1, padding: 10, cornerRadius: 10 } },
-              scales: { x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: 7 } }, y: { grid, beginAtZero: true } }
+              scales: { x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: 7 } }, y: { grid, beginAtZero: true, ticks: { precision: 0 } } }
             }
           });
         }
@@ -432,8 +571,12 @@
                 const slug = window.CATALOG.categories.find(c => c.label === labelText)?.slug;
                 if (slug) {
                   const catProducts = products.filter(p => p.category === slug);
-                  const totalClicks = catProducts.reduce((sum, p) => sum + (p.reviews || 0) * 2 + 37, 0);
-                  window.UI.toast(`${labelText}: ${catProducts.length} products, ${totalClicks} estimated clicks`, 'info');
+                  const ids = new Set(catProducts.map(p => p.id));
+                  const actions = dbActivityRows.filter(r =>
+                    (r.entity === 'product' && ids.has(String(r.entity_id))) ||
+                    (r.entity === 'category' && String(r.entity_id) === slug)
+                  ).length;
+                  window.UI.toast(`${labelText}: ${catProducts.length} products, ${actions} recent actions`, 'info');
                 }
               }
             };
@@ -514,6 +657,7 @@
       }
 
       window.ACTIVITY = { push: pushActivity, render: renderActivity };
+      window.ADMIN_ACTIVITY = { add: addDbActivity, reload: loadDbActivity };
       window.ADMIN_REFRESH = {
         all: renderAll,
         update() { updateRealtimeStats(); renderStatus(); renderActivity(); renderCharts(); }
@@ -525,6 +669,9 @@
             dashboardInitialized = true;
             bindExports();
             window.addEventListener('admin:activity', onAdminActivity);
+            document.addEventListener('catalog:updated', () => {
+              if (dashboardVisible()) scheduleDashboardRefresh();
+            });
             setInterval(renderActivity, 60000);
           }
           activityItems = readStoredActivity();
@@ -532,6 +679,12 @@
           mergeNotifications();
           saveActivity();
           renderAll();
+          if (window.ADMIN_REALTIME && typeof window.ADMIN_REALTIME.connect === 'function') {
+            window.ADMIN_REALTIME.connect();
+          }
+          loadDbActivity().then(() => {
+            if (dashboardVisible()) scheduleDashboardRefresh();
+          });
         }
       };
     })();
@@ -539,8 +692,6 @@
   <script>
     (() => {
       const SB = window.SB;
-      const feed = window.ACTIVITY;
-      const refresh = window.ADMIN_REFRESH;
       const liveEl = document.getElementById('liveStatus');
       const liveText = liveEl ? liveEl.querySelector('.live-text') : null;
 
@@ -550,89 +701,31 @@
         if (liveText) liveText.textContent = label;
       }
 
-      if (!feed || !refresh) return;
+      if (!window.ACTIVITY || !window.ADMIN_ACTIVITY) return;
 
       if (!SB || typeof SB.channel !== 'function') {
         setLiveState('offline', 'Offline');
         return;
       }
 
-      const LABELS = {
-        products: 'Catalog', reviews: 'Reviews', categories: 'Categories',
-        announcements: 'Updates', review_likes: 'Reviews'
-      };
-
-      const describe = {
-        products(event, next, prev) {
-          const row = next && Object.keys(next).length ? next : (prev || {});
-          const title = row.title || 'a product';
-          if (event === 'INSERT') return `New product “${title}” published`;
-          if (event === 'UPDATE') return `“${title}” was updated`;
-          return `“${title}” was deleted`;
-        },
-        reviews(event, next) {
-          if (event === 'INSERT') return `${next.name || 'A customer'} left a ${next.rating || 5}★ review`;
-          if (event === 'UPDATE') return 'A review was updated';
-          return 'A review was removed';
-        },
-        categories(event, next, prev) {
-          const row = next && Object.keys(next).length ? next : (prev || {});
-          const label = row.label || 'a category';
-          if (event === 'INSERT') return `Category “${label}” created`;
-          if (event === 'UPDATE') return `Category “${label}” updated`;
-          return `Category “${label}” removed`;
-        },
-        announcements(event, next) {
-          if (event === 'INSERT') return `New announcement: “${next.message || ''}”`;
-          if (event === 'UPDATE') return 'A storefront announcement was updated';
-          return 'A storefront announcement was removed';
-        },
-        review_likes(event) {
-          return event === 'INSERT' ? 'A review received a like' : null;
-        }
-      };
-
-      function eventTime(payload) {
-        const row = payload.new || payload.old || {};
-        const ts = row.created_at ? Date.parse(row.created_at) : NaN;
-        return Number.isNaN(ts) ? Date.now() : ts;
-      }
-
-      const lastPush = {};
-      function canPush(table) {
-        const now = Date.now();
-        if (lastPush[table] && now - lastPush[table] < 1500) return false;
-        lastPush[table] = now;
-        return true;
-      }
-
-      let refreshTimer = null;
-      function scheduleRefresh() {
-        clearTimeout(refreshTimer);
-        refreshTimer = setTimeout(async () => {
-          try { if (window.CATALOG && window.CATALOG.refresh) await window.CATALOG.refresh(); } catch (e) {}
-          refresh.update();
-        }, 350);
-      }
-
-      const channel = SB.channel('dashboard-realtime-activity');
-      Object.keys(describe).forEach((table) => {
-        channel.on('postgres_changes', { event: '*', schema: 'public', table }, (payload) => {
+      let activityChannel = null;
+      function connect() {
+        if (activityChannel) return;
+        setLiveState('connecting', 'Connecting');
+        activityChannel = SB.channel('dashboard-activity-log');
+        activityChannel.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'activity_log' }, (payload) => {
           try {
-            if (canPush(table)) {
-              const text = describe[table](payload.eventType, payload.new, payload.old);
-              if (text) feed.push(text, `${LABELS[table]} · live`, eventTime(payload));
-            }
+            if (payload && payload.new && window.ADMIN_ACTIVITY.add) window.ADMIN_ACTIVITY.add(payload.new);
           } catch (e) {}
-          scheduleRefresh();
         });
-      });
+        activityChannel.subscribe((status) => {
+          if (status === 'SUBSCRIBED') setLiveState('live', 'Live');
+          else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') setLiveState('offline', 'Offline');
+          else setLiveState('connecting', 'Connecting');
+        });
+      }
 
-      channel.subscribe((status) => {
-        if (status === 'SUBSCRIBED') setLiveState('live', 'Live');
-        else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') setLiveState('offline', 'Offline');
-        else setLiveState('connecting', 'Connecting');
-      });
+      window.ADMIN_REALTIME = { connect };
     })();
   </script>
 </body>

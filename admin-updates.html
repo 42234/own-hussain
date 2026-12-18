@@ -250,6 +250,11 @@
             }
           });
           renderList();
+          document.addEventListener('catalog:updated', () => {
+            const active = document.activeElement;
+            if (active && active.closest && active.closest('#updatesList input, #updatesList textarea')) return;
+            renderList();
+          });
           if (window.CATALOG.updatesLocalOnly) {
             UI.toast('Announcements table not found in Supabase — changes are saved in this browser. Run supabase/setup.sql to sync storefront-wide.', 'info');
           }

@@ -225,44 +225,55 @@
   <script>
     document.addEventListener('DOMContentLoaded', async () => {
       await window.CATALOG.ready();
-      const products = window.CATALOG.getProducts();
+      let products = window.CATALOG.getProducts();
 
-      const heroCard = document.querySelector('.hero-card');
-      if (heroCard) {
+      function renderHeroCard() {
+        const heroCard = document.querySelector('.hero-card');
+        if (!heroCard) return;
         const pick = products.find(p => Array.isArray(p.images) && p.images.length) || products[0];
-        if (pick) {
-          heroCard.setAttribute('href', 'product.html?id=' + encodeURIComponent(pick.id));
-          const media = heroCard.querySelector('.hero-card-media');
-          if (media) {
-            media.innerHTML = window.UI.productMedia(pick);
-            window.UI.hydrateMedia(media);
-          }
-          const title = heroCard.querySelector('h3');
-          if (title) title.textContent = pick.title;
-          const price = heroCard.querySelector('.hc-price');
-          if (price) {
-            price.innerHTML = window.UI.money(pick.price) + (pick.oldPrice ? ` <small>${window.UI.money(pick.oldPrice)}</small>` : '');
-          }
-          const stock = heroCard.querySelector('.pill');
-          if (stock) stock.innerHTML = `<span class="dot"></span> ${pick.stock > 0 ? 'In stock' : 'Sold out'}`;
+        if (!pick) return;
+        heroCard.setAttribute('href', 'product.html?id=' + encodeURIComponent(pick.id));
+        const media = heroCard.querySelector('.hero-card-media');
+        if (media) {
+          media.innerHTML = window.UI.productMedia(pick);
+          window.UI.hydrateMedia(media);
         }
+        const title = heroCard.querySelector('h3');
+        if (title) title.textContent = pick.title;
+        const price = heroCard.querySelector('.hc-price');
+        if (price) {
+          price.innerHTML = window.UI.money(pick.price) + (pick.oldPrice ? ` <small>${window.UI.money(pick.oldPrice)}</small>` : '');
+        }
+        const stock = heroCard.querySelector('.pill');
+        if (stock) stock.innerHTML = `<span class="dot"></span> ${pick.stock > 0 ? 'In stock' : 'Sold out'}`;
       }
 
-      const cats = window.CATALOG.categoriesWithCounts();
-      document.getElementById('categoryGrid').innerHTML = cats.map((c, i) => `
-        <a class="category-card reveal" style="transition-delay:${i * 40}ms" href="category.html?cat=${c.slug}">
-          <span class="category-icon">${window.UI.icon(c.icon)}</span>
-          <span class="category-name">${c.label}</span>
-          <span class="category-count">${c.count} ${c.count === 1 ? 'product' : 'products'}</span>
-        </a>`).join('');
+      function renderHomeCategories() {
+        const cats = window.CATALOG.categoriesWithCounts();
+        document.getElementById('categoryGrid').innerHTML = cats.map((c, i) => `
+          <a class="category-card reveal" style="transition-delay:${i * 40}ms" href="category.html?cat=${c.slug}">
+            <span class="category-icon">${window.UI.icon(c.icon)}</span>
+            <span class="category-name">${c.label}</span>
+            <span class="category-count">${c.count} ${c.count === 1 ? 'product' : 'products'}</span>
+          </a>`).join('');
+      }
 
-      const trending = products.filter(p => p.trending).slice(0, 4);
-      const clothing = products.filter(p => p.category === 'clothing');
-      const featured = trending.concat(clothing).slice(0, 8);
-      document.getElementById('featuredGrid').innerHTML = featured.map((p, i) => window.UI.productCard(p, i)).join('');
-      window.UI.hydrateMedia(document.getElementById('featuredGrid'));
+      function renderFeatured() {
+        const trending = products.filter(p => p.trending).slice(0, 4);
+        const clothing = products.filter(p => p.category === 'clothing');
+        const featured = trending.concat(clothing).slice(0, 8);
+        document.getElementById('featuredGrid').innerHTML = featured.map((p, i) => window.UI.productCard(p, i)).join('');
+        window.UI.hydrateMedia(document.getElementById('featuredGrid'));
+      }
 
-      window.UI.refreshReveal();
+      function renderHomeSections() {
+        products = window.CATALOG.getProducts();
+        renderHeroCard();
+        renderHomeCategories();
+        renderFeatured();
+        window.UI.refreshReveal();
+      }
+      renderHomeSections();
 
       /* ---------- Home search results + pagination ---------- */
       const SEARCH_PER_PAGE = 8;
@@ -334,7 +345,8 @@
         searchPage = 1;
       }
 
-      function renderSearchResults(query, page) {
+      function renderSearchResults(query, page, options) {
+        const opts = options || {};
         const q = String(query || '').trim();
         if (!q) { hideSearchResults(); syncSearchUrl(''); return; }
         searchQuery = q;
@@ -371,7 +383,8 @@
         }
         renderSearchPagination(totalPages);
         window.UI.refreshReveal();
-        syncSearchUrl(q);
+        if (opts.syncUrl !== false) syncSearchUrl(q);
+        if (opts.scroll === false) return;
         const top = searchSection.getBoundingClientRect().top + window.scrollY - 88;
         window.scrollTo({ top: Math.max(top, 0), behavior: 'smooth' });
       }
@@ -419,6 +432,11 @@
         if (searchInput) searchInput.value = initialQuery;
         renderSearchResults(initialQuery, 1);
       }
+
+      document.addEventListener('catalog:updated', () => {
+        renderHomeSections();
+        if (searchQuery) renderSearchResults(searchQuery, searchPage, { scroll: false, syncUrl: false });
+      });
 
       const form = document.getElementById('newsletterForm');
       form.addEventListener('submit', (e) => {

@@ -216,6 +216,16 @@
 
       document.title = `StylePoint — ${product.title}`;
       if (window.SEO) window.SEO.product(product);
+      if (window.CATALOG && typeof window.CATALOG.logActivity === 'function') {
+        window.CATALOG.logActivity('product_view', 'product', product.id, `Viewed “${product.title}”`, { productId: product.id });
+      }
+      function productSignature(p) {
+        return JSON.stringify([
+          p.title, p.category, p.categoryLabel, p.price, p.oldPrice, p.stock, p.badge,
+          p.art, p.colors || [], p.affiliateUrl, p.description, p.features || [],
+          p.tags || [], p.images || [], p.video || null, !!p.trending
+        ]);
+      }
 
       const variants = [
         { g1: product.colors[0], g2: product.colors[1] },
@@ -299,7 +309,7 @@
           <ul class="pd-features">${features}</ul>
           <div class="pd-stock"><span class="dot"></span> In stock — only ${product.stock} left</div>
           <div class="pd-actions">
-            <a class="btn btn-primary btn-lg" href="${product.affiliateUrl}" target="_blank" rel="noopener sponsored">
+            <a class="btn btn-primary btn-lg" data-buy-id="${escapeHtml(product.id)}" href="${product.affiliateUrl}" target="_blank" rel="noopener sponsored">
               Buy now ${window.UI.icon('arrow')}
             </a>
             <button class="btn btn-ghost btn-lg" data-add-to-cart="${product.id}">
@@ -619,6 +629,26 @@
           window.UI.toast('Could not post your review. Please try again.', 'error');
         } finally {
           if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = label; }
+        }
+      });
+
+      document.addEventListener('catalog:updated', (e) => {
+        const tables = (e && e.detail && e.detail.tables) || [];
+        if (tables.includes('products')) {
+          const updated = window.CATALOG.getProduct(product.id);
+          if (!updated) {
+            window.UI.toast('This product is no longer available.', 'info');
+            setTimeout(() => { location.href = 'category.html'; }, 900);
+            return;
+          }
+          if (productSignature(updated) !== productSignature(product)) {
+            location.reload();
+            return;
+          }
+        }
+        if (tables.includes('reviews') || tables.includes('review_likes')) {
+          renderReviews();
+          updateTopRating();
         }
       });
 

@@ -198,8 +198,8 @@
         page: 1
       };
 
-      const products = window.CATALOG.getProducts();
-      const categories = window.CATALOG.categories;
+      let products = window.CATALOG.getProducts();
+      let categories = window.CATALOG.getCategories();
       const pricePresets = [
         { label: 'Under $50', min: 0, max: 50 },
         { label: '$50 – $100', min: 50, max: 100 },
@@ -401,6 +401,12 @@
         });
       }
 
+      function logCategoryView(slug) {
+        if (!slug || slug === 'all' || !window.CATALOG || typeof window.CATALOG.logActivity !== 'function') return;
+        const cat = categories.find((c) => c.slug === slug);
+        window.CATALOG.logActivity('category_view', 'category', slug, `Browsed category “${cat ? cat.label : slug}”`, { slug });
+      }
+
       categoryFiltersEl.addEventListener('click', (e) => {
         const btn = e.target.closest('[data-cat]');
         if (!btn) return;
@@ -409,6 +415,7 @@
         syncUrl();
         renderCategories();
         apply();
+        logCategoryView(state.cat);
       });
 
       pricePresetsEl.addEventListener('click', (e) => {
@@ -504,6 +511,20 @@
       renderCategories();
       renderPricePresets();
       apply();
+      logCategoryView(state.cat);
+
+      document.addEventListener('catalog:updated', () => {
+        products = window.CATALOG.getProducts();
+        categories = window.CATALOG.getCategories();
+        if (state.cat !== 'all' && !categories.some((c) => c.slug === state.cat)) {
+          state.cat = 'all';
+          syncUrl();
+        }
+        if (heroCount) heroCount.textContent = products.length;
+        renderCategories();
+        renderPricePresets();
+        apply();
+      });
     });
   </script>
 </body>

@@ -141,7 +141,7 @@
           </div>
         </div>
         <div class="product-actions">
-          <a class="btn btn-primary btn-sm buy-link" href="${buy}" target="_blank" rel="noopener sponsored">Buy now ${icon('arrow')}</a>
+          <a class="btn btn-primary btn-sm buy-link" data-buy-id="${escapeHTML(p.id)}" href="${buy}" target="_blank" rel="noopener sponsored">Buy now ${icon('arrow')}</a>
           <button class="add-btn" data-add-to-cart="${p.id}" aria-label="Save ${p.title} for later" title="Save for later">${icon('plus')}</button>
         </div>
       </div>
@@ -224,7 +224,7 @@
           <div class="cart-item-info">
             <a href="product.html?id=${p.id}" class="cart-item-title">${p.title}</a>
             <span class="cart-item-price">${money(p.price)}</span>
-            <a class="cart-buy" href="${p.affiliateUrl || '#'}" target="_blank" rel="noopener sponsored">Buy now ${icon('arrow')}</a>
+            <a class="cart-buy" data-buy-id="${escapeHTML(p.id)}" href="${p.affiliateUrl || '#'}" target="_blank" rel="noopener sponsored">Buy now ${icon('arrow')}</a>
           </div>
           <button class="cart-remove" data-remove-from-cart="${id}" aria-label="Remove ${p.title}">${icon('close')}</button>
         </div>`;
@@ -662,6 +662,9 @@
     function submit() {
       const q = input.value.trim();
       if (active >= 0 && results[active]) { choose(results[active]); return; }
+      if (q && window.CATALOG && typeof window.CATALOG.logActivity === 'function') {
+        window.CATALOG.logActivity('search', 'search', null, `Searched “${q}”`, { query: q });
+      }
       close();
       input.blur();
       if (typeof opts.onSearch === 'function') {
@@ -739,7 +742,22 @@
     initCart();
     renderFooter();
     initSmartSearches();
+    document.addEventListener('catalog:updated', () => {
+      renderAnnouncements();
+      renderFooter();
+      renderCart();
+    });
   }
+
+  document.addEventListener('click', (e) => {
+    const link = e.target && e.target.closest ? e.target.closest('[data-buy-id]') : null;
+    if (!link || !window.CATALOG || typeof window.CATALOG.logActivity !== 'function') return;
+    const id = link.getAttribute('data-buy-id');
+    const affiliate = String(link.getAttribute('href') || '');
+    if (!id || !affiliate || affiliate === '#') return;
+    const p = window.CATALOG.getProduct ? window.CATALOG.getProduct(id) : null;
+    window.CATALOG.logActivity('affiliate_click', 'product', id, `Clicked Buy now for “${p ? p.title : id}”`, { url: affiliate });
+  }, true);
 
   window.UI = {
     money, stars, icon, art, productMedia, productCard, hydrateMedia, renderAnnouncements,
