@@ -481,14 +481,15 @@
           };
 
           const colors = ADMIN.CAT_COLORS[data.category] || ['#7c5cff', '#a78bfa'];
-          let products = ADMIN.getProducts();
           let message;
 
           if (editingId) {
-            products = products.map(p => p.id === editingId ? { ...p, ...data, ...media, colors } : p);
+            const existing = window.CATALOG.getProduct(editingId);
+            if (!existing) throw new Error('This product no longer exists.');
+            await window.CATALOG.updateProduct({ ...existing, ...data, ...media, colors });
             message = `“${data.title}” was updated.`;
           } else {
-            products = [{
+            await window.CATALOG.addProduct({
               id: 'p' + Date.now(),
               ...data,
               ...media,
@@ -497,13 +498,12 @@
               reviews: 0,
               trending: false,
               features: []
-            }].concat(products);
+            });
             message = `“${data.title}” was published to the store.`;
           }
 
-          await window.CATALOG.saveProducts(products);
-          removedImageIds.forEach((id) => MEDIA.remove(id));
-          removedVideoIds.forEach((id) => MEDIA.remove(id));
+          await Promise.allSettled(removedImageIds.map((id) => MEDIA.remove(id)));
+          await Promise.allSettled(removedVideoIds.map((id) => MEDIA.remove(id)));
           clearPendingMedia();
           ADMIN.notify(message, 'success', { silent: true });
           ADMIN.setFlash(message, 'success');

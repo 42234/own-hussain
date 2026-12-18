@@ -413,14 +413,80 @@
   }
 
   function saveProducts(list) {
+    const previous = productCache ? productCache.slice() : localProducts();
     productCache = list;
     writeLS(LS_PRODUCTS, list);
     if (!SB) return Promise.resolve();
     return syncProducts(list).catch((err) => {
+      productCache = previous;
+      writeLS(LS_PRODUCTS, previous);
       console.error('Cloud product sync failed', err);
       if (window.UI) window.UI.toast('Cloud save failed. Check your connection.', 'error');
       throw err;
     });
+  }
+
+  async function addProduct(product) {
+    if (!product || !product.id) throw new Error('Product is missing an id.');
+    const clean = JSON.parse(JSON.stringify(product));
+    if (SB) {
+      await convertMediaRefs([clean]);
+      const { data, error } = await SB.from('products')
+        .upsert(toProductRow(clean), { onConflict: 'id' })
+        .select('id');
+      if (error) throw error;
+      if (!data || !data.length) throw new Error('The product was not saved. Sign in as the admin and try again.');
+    }
+    const next = [clean].concat(getProducts().filter(p => p.id !== clean.id));
+    productCache = next;
+    writeLS(LS_PRODUCTS, next);
+    return clean;
+  }
+
+  async function updateProduct(product) {
+    if (!product || !product.id) throw new Error('Product is missing an id.');
+    const current = getProducts();
+    const existing = current.find(p => p.id === product.id);
+    if (!existing) throw new Error('Product not found.');
+    const clean = JSON.parse(JSON.stringify({ ...existing, ...product }));
+    if (SB) {
+      await convertMediaRefs([clean]);
+      const { data, error } = await SB.from('products')
+        .upsert(toProductRow(clean), { onConflict: 'id' })
+        .select('id');
+      if (error) throw error;
+      if (!data || !data.length) throw new Error('The product was not updated. Sign in as the admin and try again.');
+    }
+    const next = current.map(p => p.id === clean.id ? clean : p);
+    productCache = next;
+    writeLS(LS_PRODUCTS, next);
+    return clean;
+  }
+
+  async function deleteProduct(id) {
+    const target = String(id || '');
+    const current = getProducts();
+    if (!current.some(p => p.id === target)) throw new Error('Product not found.');
+    if (SB) {
+      const { data, error } = await SB.from('products')
+        .delete()
+        .eq('id', target)
+        .select('id');
+      if (error) throw error;
+      if (!data || !data.length) {
+        const check = await SB.from('products').select('id').eq('id', target).maybeSingle();
+        if (!check.error && check.data) {
+          throw new Error('The product was not deleted. Sign in as the admin and try again.');
+        }
+      }
+    }
+    const next = current.filter(p => p.id !== target);
+    productCache = next;
+    writeLS(LS_PRODUCTS, next);
+    const remainingReviews = allReviews().filter(r => r.productId !== target);
+    reviewCache = remainingReviews;
+    writeLS(LS_REVIEWS, remainingReviews);
+    return true;
   }
 
   async function syncCategories(list) {
@@ -458,7 +524,28 @@
     });
   }
 
-  function addCategory(input) {
+  async function upsertCategoryCloud(row) {
+    if (!SB || !categoriesCloud) return false;
+    try {
+      const { data, error } = await SB.from('categories')
+        .upsert(row, { onConflict: 'slug' })
+        .select('slug');
+      if (error) throw error;
+      if (!data || !data.length) {
+        throw new Error('The category was not saved. Sign in as the admin and try again.');
+      }
+      return true;
+    } catch (err) {
+      if (isMissingRelation(err)) {
+        categoriesCloud = false;
+        console.warn('Categories table missing; storing categories locally.', err);
+        return false;
+      }
+      throw err;
+    }
+  }
+
+  async function addCategory(input) {
     const label = String((input && input.label) || '').trim();
     const slug = slugify((input && input.slug) || label);
     if (!label) return Promise.reject(new Error('Category name is required.'));
@@ -468,34 +555,79 @@
       return Promise.reject(new Error('That category already exists.'));
     }
     const icon = String((input && input.icon) || 'tag') || 'tag';
-    const next = current.concat([{ slug, label, icon }]);
+    const created = { slug, label, icon };
+    await upsertCategoryCloud(created);
+    const next = current.concat([created]);
     categoryCache = next;
-    writeLS(LS_CATEGORIES, categoryCache);
-    return syncCategories(categoryCache).then(() => ({ slug, label, icon })).catch((err) => {
-      categoryCache = current;
-      writeLS(LS_CATEGORIES, current);
-      throw err;
-    });
+    writeLS(LS_CATEGORIES, next);
+    return created;
   }
 
-  function deleteCategory(slug) {
+  async function updateCategory(slug, input) {
     const target = String(slug || '');
     const current = getCategories();
-    if (!current.some(c => c.slug === target)) {
-      return Promise.reject(new Error('Category not found.'));
+    const existing = current.find(c => c.slug === target);
+    if (!existing) throw new Error('Category not found.');
+    const label = String((input && input.label) || '').trim();
+    if (!label) throw new Error('Category name is required.');
+    const icon = String((input && input.icon) || existing.icon || 'tag') || 'tag';
+    const updated = { slug: target, label, icon };
+    const savedToCloud = await upsertCategoryCloud(updated);
+    const next = current.map(c => c.slug === target ? updated : c);
+    categoryCache = next;
+    writeLS(LS_CATEGORIES, next);
+    const products = getProducts();
+    const affected = products.filter(p => p.category === target);
+    if (affected.length) {
+      const relabeled = products.map(p => p.category === target ? { ...p, categoryLabel: label } : p);
+      if (SB && savedToCloud) {
+        const { error } = await SB.from('products')
+          .update({ category_label: label })
+          .eq('category', target)
+          .select('id');
+        if (error) {
+          throw new Error('Category name saved, but products could not be relabeled. Please try again.');
+        }
+      }
+      productCache = relabeled;
+      writeLS(LS_PRODUCTS, relabeled);
     }
+    return updated;
+  }
+
+  async function deleteCategory(slug) {
+    const target = String(slug || '');
+    const current = getCategories();
+    if (!current.some(c => c.slug === target)) throw new Error('Category not found.');
     const used = getProducts().filter(p => p.category === target).length;
     if (used) {
-      return Promise.reject(new Error(`Move or delete ${used} product${used === 1 ? '' : 's'} in this category first.`));
+      throw new Error(`Move or delete ${used} product${used === 1 ? '' : 's'} in this category first.`);
+    }
+    if (SB && categoriesCloud) {
+      try {
+        const { data, error } = await SB.from('categories')
+          .delete()
+          .eq('slug', target)
+          .select('slug');
+        if (error) throw error;
+        if (!data || !data.length) {
+          const check = await SB.from('categories').select('slug').eq('slug', target).maybeSingle();
+          if (!check.error && check.data) {
+            throw new Error('The category was not deleted. Sign in as the admin and try again.');
+          }
+        }
+      } catch (err) {
+        if (isMissingRelation(err)) {
+          categoriesCloud = false;
+        } else {
+          throw err;
+        }
+      }
     }
     const next = current.filter(c => c.slug !== target);
     categoryCache = next;
-    writeLS(LS_CATEGORIES, categoryCache);
-    return syncCategories(categoryCache).catch((err) => {
-      categoryCache = current;
-      writeLS(LS_CATEGORIES, current);
-      throw err;
-    });
+    writeLS(LS_CATEGORIES, next);
+    return true;
   }
 
   let updateCache = null;
@@ -562,25 +694,101 @@
     });
   }
 
-  function addUpdate(text) {
+  async function addUpdate(text) {
     const value = String(text || '').trim();
-    if (!value) return Promise.reject(new Error('Update text is required.'));
-    return saveUpdates(getUpdates().concat([{ id: updateId(), text: value }]))
-      .then((list) => list[list.length - 1]);
+    if (!value) throw new Error('Update text is required.');
+    const current = getUpdates();
+    const created = { id: updateId(), text: value };
+    if (SB && updatesCloud) {
+      try {
+        const { data, error } = await SB.from('announcements')
+          .insert({ id: created.id, message: value, position: current.length })
+          .select('id');
+        if (error) throw error;
+        if (!data || !data.length) {
+          throw new Error('The update was not saved. Sign in as the admin and try again.');
+        }
+      } catch (err) {
+        if (isMissingRelation(err)) {
+          updatesCloud = false;
+          console.warn('Announcements table missing; storing updates locally.', err);
+        } else {
+          throw err;
+        }
+      }
+    }
+    const next = current.concat([created]);
+    updateCache = next;
+    writeLS(LS_UPDATES, next);
+    return created;
   }
 
-  function editUpdate(id, text) {
+  async function editUpdate(id, text) {
     const value = String(text || '').trim();
-    if (!value) return Promise.reject(new Error('Update text is required.'));
+    if (!value) throw new Error('Update text is required.');
     const current = getUpdates();
-    if (!current.some((u) => u.id === id)) return Promise.reject(new Error('Update not found.'));
-    return saveUpdates(current.map((u) => u.id === id ? { ...u, text: value } : u));
+    const index = current.findIndex((u) => u.id === id);
+    if (index < 0) throw new Error('Update not found.');
+    if (SB && updatesCloud) {
+      try {
+        const { data, error } = await SB.from('announcements')
+          .update({ message: value })
+          .eq('id', id)
+          .select('id');
+        if (error) throw error;
+        if (!data || !data.length) {
+          const { data: repaired, error: repairError } = await SB.from('announcements')
+            .upsert({ id, message: value, position: index }, { onConflict: 'id' })
+            .select('id');
+          if (repairError) throw repairError;
+          if (!repaired || !repaired.length) {
+            throw new Error('The update was not saved. Sign in as the admin and try again.');
+          }
+        }
+      } catch (err) {
+        if (isMissingRelation(err)) {
+          updatesCloud = false;
+          console.warn('Announcements table missing; storing updates locally.', err);
+        } else {
+          throw err;
+        }
+      }
+    }
+    const next = current.map((u) => u.id === id ? { ...u, text: value } : u);
+    updateCache = next;
+    writeLS(LS_UPDATES, next);
+    return next;
   }
 
-  function deleteUpdate(id) {
+  async function deleteUpdate(id) {
     const current = getUpdates();
-    if (!current.some((u) => u.id === id)) return Promise.reject(new Error('Update not found.'));
-    return saveUpdates(current.filter((u) => u.id !== id));
+    if (!current.some((u) => u.id === id)) throw new Error('Update not found.');
+    if (SB && updatesCloud) {
+      try {
+        const { data, error } = await SB.from('announcements')
+          .delete()
+          .eq('id', id)
+          .select('id');
+        if (error) throw error;
+        if (!data || !data.length) {
+          const check = await SB.from('announcements').select('id').eq('id', id).maybeSingle();
+          if (!check.error && check.data) {
+            throw new Error('The update was not deleted. Sign in as the admin and try again.');
+          }
+        }
+      } catch (err) {
+        if (isMissingRelation(err)) {
+          updatesCloud = false;
+          console.warn('Announcements table missing; storing updates locally.', err);
+        } else {
+          throw err;
+        }
+      }
+    }
+    const next = current.filter((u) => u.id !== id);
+    updateCache = next;
+    writeLS(LS_UPDATES, next);
+    return next;
   }
 
   async function resetProducts() {
@@ -774,11 +982,15 @@
     reviews: REVIEWS,
     getProducts,
     saveProducts,
+    addProduct,
+    updateProduct,
+    deleteProduct,
     resetProducts,
     getProduct,
     getCategories,
     saveCategories,
     addCategory,
+    updateCategory,
     deleteCategory,
     getUpdates,
     saveUpdates,

@@ -150,7 +150,7 @@ create policy "reviews read" on public.reviews for select using (true);
 drop policy if exists "reviews insert anon" on public.reviews;
 create policy "reviews insert anon" on public.reviews for insert to anon with check (verified = false and likes = 0);
 drop policy if exists "reviews insert auth" on public.reviews;
-create policy "reviews insert auth" on public.reviews for insert to authenticated with check (public.is_admin());
+create policy "reviews insert auth" on public.reviews for insert to authenticated with check (public.is_admin() or (verified = false and likes = 0));
 drop policy if exists "reviews update admin" on public.reviews;
 create policy "reviews update admin" on public.reviews for update to authenticated using (public.is_admin()) with check (public.is_admin());
 drop policy if exists "reviews delete admin" on public.reviews;

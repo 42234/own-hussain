@@ -218,15 +218,17 @@
         const product = window.CATALOG.getProduct(id);
         if (!product || !confirm(`Delete “${product.title}”? This cannot be undone.`)) return;
         try {
-          await window.CATALOG.saveProducts(ADMIN.getProducts().filter(p => p.id !== id));
+          await window.CATALOG.deleteProduct(id);
         } catch (err) {
           console.error(err);
-          UI.toast('Could not delete from the cloud. Please try again.', 'error');
+          const detail = err && err.message ? ` (${err.message})` : '';
+          UI.toast(`Could not delete the product${detail}. Please try again.`, 'error');
           return;
         }
         if (window.MEDIA) {
-          (Array.isArray(product.images) ? product.images : []).forEach((mid) => window.MEDIA.remove(mid));
-          if (product.video) window.MEDIA.remove(product.video);
+          const removals = (Array.isArray(product.images) ? product.images : []).map((mid) => window.MEDIA.remove(mid));
+          if (product.video) removals.push(window.MEDIA.remove(product.video));
+          await Promise.allSettled(removals);
         }
         ADMIN.notify(`“${product.title}” was deleted.`, 'info');
         const search = document.getElementById('productSearch');

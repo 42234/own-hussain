@@ -112,7 +112,7 @@
           <div class="panel-head">
             <span class="panel-title">
               <span class="pt-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12l9-9h9v9l-9 9z"/><circle cx="16" cy="8" r="1.4"/></svg></span>
-              New category
+              <span id="catFormTitle">New category</span>
             </span>
             <span class="panel-sub">Shown in the storefront filter bar</span>
           </div>
@@ -137,6 +137,7 @@
             </div>
             <div class="form-actions">
               <button class="btn btn-primary" type="submit" id="catSubmit">Add category</button>
+              <button class="btn btn-ghost" type="button" id="catCancel" hidden>Cancel</button>
             </div>
           </form>
         </div>
@@ -183,11 +184,47 @@
         '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
       }[c]));
 
-      function renderIconOptions() {
+      let editingSlug = null;
+
+      function renderIconOptions(selected) {
         const select = field('catIcon');
         if (!select) return;
         select.innerHTML = ICONS.map(([value, label]) => `<option value="${value}">${label}</option>`).join('');
-        select.value = 'tag';
+        select.value = selected || 'tag';
+      }
+
+      function resetForm() {
+        editingSlug = null;
+        const form = field('categoryForm');
+        if (form) form.reset();
+        const slugInput = field('catSlug');
+        if (slugInput) slugInput.readOnly = false;
+        const title = field('catFormTitle');
+        if (title) title.textContent = 'New category';
+        const submit = field('catSubmit');
+        if (submit) submit.textContent = 'Add category';
+        const cancel = field('catCancel');
+        if (cancel) cancel.hidden = true;
+        renderIconOptions('tag');
+      }
+
+      function startEdit(slug) {
+        const cat = window.CATALOG.getCategories().find(c => c.slug === slug);
+        if (!cat) return;
+        editingSlug = cat.slug;
+        field('catLabel').value = cat.label || '';
+        const slugInput = field('catSlug');
+        slugInput.value = cat.slug;
+        slugInput.readOnly = true;
+        renderIconOptions(cat.icon || 'tag');
+        const title = field('catFormTitle');
+        if (title) title.textContent = 'Edit category';
+        const submit = field('catSubmit');
+        if (submit) submit.textContent = 'Save changes';
+        const cancel = field('catCancel');
+        if (cancel) cancel.hidden = false;
+        field('catLabel').focus();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
       }
 
       function renderTable() {
@@ -210,7 +247,7 @@
             <td><div class="table-title"><span class="table-thumb" style="--g1:#7c5cff;--g2:#a78bfa">${UI.icon(c.icon || 'tag')}</span><span>${esc(c.label)}</span></div></td>
             <td><code>${esc(c.slug)}</code></td>
             <td>${used}</td>
-            <td><div class="row-actions"><button class="mini-btn danger" type="button" data-delete-cat="${esc(c.slug)}"${disabled}>Delete</button></div></td>
+            <td><div class="row-actions"><button class="mini-btn" type="button" data-edit-cat="${esc(c.slug)}">Edit</button><button class="mini-btn danger" type="button" data-delete-cat="${esc(c.slug)}"${disabled}>Delete</button></div></td>
           </tr>`;
         }).join('');
       }
@@ -227,14 +264,22 @@
         const btn = field('catSubmit');
         if (btn) btn.disabled = true;
         try {
-          const cat = await window.CATALOG.addCategory({ label, slug, icon });
-          UI.toast(`“${cat.label}” added.`, 'success');
-          field('categoryForm').reset();
-          renderIconOptions();
-          renderTable();
+          if (editingSlug) {
+            const cat = await window.CATALOG.updateCategory(editingSlug, { label, icon });
+            UI.toast(`“${cat.label}” updated.`, 'success');
+            resetForm();
+            renderTable();
+            window.dispatchEvent(new CustomEvent('catalog:categories-changed', { detail: { slug: cat.slug, label: cat.label } }));
+          } else {
+            const cat = await window.CATALOG.addCategory({ label, slug, icon });
+            UI.toast(`“${cat.label}” added.`, 'success');
+            resetForm();
+            renderTable();
+            window.dispatchEvent(new CustomEvent('catalog:categories-changed', { detail: { slug: cat.slug, label: cat.label } }));
+          }
         } catch (err) {
           console.error(err);
-          UI.toast((err && err.message) || 'Could not add the category.', 'error');
+          UI.toast((err && err.message) || 'Could not save the category.', 'error');
         } finally {
           if (btn) btn.disabled = false;
         }
@@ -243,10 +288,11 @@
       async function removeCategory(slug) {
         const cat = window.CATALOG.getCategories().find(c => c.slug === slug);
         if (!cat) return;
-        if (!confirm(`Delete the “${cat.label}” category?`)) return;
+        if (!confirm(`Delete the “${cat.label}” category? This cannot be undone.`)) return;
         try {
           await window.CATALOG.deleteCategory(slug);
           UI.toast(`“${cat.label}” deleted.`, 'success');
+          if (editingSlug === slug) resetForm();
           renderTable();
         } catch (err) {
           console.error(err);
@@ -259,8 +305,15 @@
           renderIconOptions();
           const form = field('categoryForm');
           if (form) form.addEventListener('submit', addCategory);
+          const cancelBtn = field('catCancel');
+          if (cancelBtn) cancelBtn.addEventListener('click', resetForm);
           const tbody = field('categoriesTableBody');
           if (tbody) tbody.addEventListener('click', (e) => {
+            const editBtn = e.target.closest('[data-edit-cat]');
+            if (editBtn) {
+              startEdit(editBtn.getAttribute('data-edit-cat'));
+              return;
+            }
             const btn = e.target.closest('[data-delete-cat]');
             if (btn && !btn.disabled) removeCategory(btn.getAttribute('data-delete-cat'));
           });

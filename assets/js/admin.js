@@ -183,11 +183,27 @@
     }
   }
 
-  function showAuth() {
+  const ADMIN_EMAIL = String((window.STYLEPOINT_CONFIG && window.STYLEPOINT_CONFIG.ADMIN_EMAIL) || 'hirahussain@gmail.com').trim().toLowerCase();
+
+  function isAdminUser(account) {
+    const email = String((account && account.email) || '').trim().toLowerCase();
+    return !!email && email === ADMIN_EMAIL;
+  }
+
+  function showAuth(message) {
     const auth = $('#authScreen');
     const shell = $('#adminDashboard');
     if (auth) auth.style.display = 'grid';
     if (shell) shell.style.display = 'none';
+    const authError = $('#authError');
+    if (authError) {
+      if (message) {
+        authError.textContent = message;
+        authError.classList.add('is-visible');
+      } else {
+        authError.classList.remove('is-visible');
+      }
+    }
   }
 
   async function showDashboard() {
@@ -420,6 +436,10 @@
         try {
           const { data, error } = await window.SB.auth.signInWithPassword({ email, password });
           if (error) throw error;
+          if (!isAdminUser(data.user)) {
+            await window.SB.auth.signOut().catch(() => {});
+            throw new Error('This account is not the store admin. Sign in with the admin account.');
+          }
           failedAttempts = 0;
           if (authError) authError.classList.remove('is-visible');
           const display = name !== 'Admin'
@@ -471,10 +491,13 @@
       if (window.SB) {
         try {
           const { data } = await window.SB.auth.getSession();
-          if (data && data.session) {
-            const email = data.session.user && data.session.user.email;
+          const sessionUser = data && data.session ? data.session.user : null;
+          if (sessionUser && isAdminUser(sessionUser)) {
+            const email = sessionUser.email;
             if (email) sessionStorage.setItem(SESSION_KEY, email.split('@')[0]);
             await showDashboard();
+          } else if (sessionUser) {
+            showAuth(`You are signed in as ${sessionUser.email || 'another account'}, which is not the store admin. Sign in with the admin account to manage the store.`);
           } else {
             showAuth();
           }

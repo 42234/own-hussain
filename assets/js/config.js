@@ -6,5 +6,6 @@ window.STYLEPOINT_CONFIG = {
   MEDIA_BUCKET_PRODUCT: 'product-media',
   MEDIA_BUCKET_REVIEW: 'review-media',
   VIDEO_LIMIT: 50 * 1024 * 1024,
+  ADMIN_EMAIL: 'hirahussain@gmail.com',
   AUTH_API: false
 };
