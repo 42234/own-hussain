@@ -10,8 +10,12 @@
   <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
   <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">
   <title>StylePoint — Admin Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sora:wght@300;400;500;600;700&family=Syne:wght@600;700;800&display=swap">
   <link rel="stylesheet" href="assets/css/style.css">
   <link rel="stylesheet" href="assets/css/admin-premium.css">
+  <link rel="stylesheet" href="assets/css/performance.css">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.min.js"></script>
 </head>
 <body>
@@ -116,24 +120,24 @@
           <div>
             <div class="panel reveal">
               <div class="panel-head">
-                <span class="panel-title"><span class="pt-ico"><i data-lucide="bar-chart-3" class="ico" aria-hidden="true"></i></span> User activity</span>
-                <span class="panel-sub">Last 14 days · live</span>
+                <span class="panel-title"><span class="pt-ico"><i data-lucide="bar-chart-3" class="ico" aria-hidden="true"></i></span> Products added</span>
+                <span class="panel-sub" id="productsAddedSub">Last 14 days · live</span>
               </div>
-              <div class="chart-box"><canvas id="clicksChart"></canvas></div>
+              <div class="chart-box"><canvas id="productsAddedChart"></canvas></div>
             </div>
             <div class="panel reveal">
               <div class="panel-head">
                 <span class="panel-title"><span class="pt-ico"><i data-lucide="pie-chart" class="ico" aria-hidden="true"></i></span> Category distribution</span>
-                <span class="panel-sub">Live catalog</span>
+                <span class="panel-sub">Live catalog updates</span>
               </div>
               <div class="chart-box"><canvas id="categoryChart"></canvas></div>
             </div>
             <div class="panel reveal">
               <div class="panel-head">
-                <span class="panel-title"><span class="pt-ico"><i data-lucide="sparkles" class="ico" aria-hidden="true"></i></span> Top products</span>
-                <span class="panel-sub">By reviews</span>
+                <span class="panel-title"><span class="pt-ico"><i data-lucide="sparkles" class="ico" aria-hidden="true"></i></span> New products listed</span>
+                <span class="panel-sub" id="newProductsSub">Latest 5 added</span>
               </div>
-              <div class="chart-box"><canvas id="topProductsChart"></canvas></div>
+              <div class="chart-box"><canvas id="newProductsChart"></canvas></div>
             </div>
           </div>
 
@@ -489,54 +493,108 @@
           </div>`).join('');
       }
 
+      const emptyChartPlugin = {
+        id: 'emptyChartText',
+        afterDraw(chart, args, opts) {
+          if (!opts || !opts.text || !chart.chartArea) return;
+          const { ctx, chartArea } = chart;
+          ctx.save();
+          ctx.fillStyle = '#a79fc2';
+          ctx.font = "600 13px 'Sora', sans-serif";
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(opts.text, (chartArea.left + chartArea.right) / 2, (chartArea.top + chartArea.bottom) / 2 + 6);
+          ctx.restore();
+        }
+      };
+
+      function productAddRecords() {
+        const products = ADMIN.getProducts();
+        const productMap = new Map(products.map((p) => [String(p.id), p]));
+        const byId = new Map();
+        dbActivityRows.forEach((row) => {
+          if (!row || row.event !== 'product_created') return;
+          const ts = Date.parse(row.created_at);
+          if (!Number.isFinite(ts)) return;
+          const id = String(row.entity_id || ('log-' + row.id));
+          const meta = row.meta && typeof row.meta === 'object' ? row.meta : {};
+          const product = productMap.get(id);
+          const title = meta.title || (product && product.title) || String(row.label || 'Untitled product').replace(/^Added product\s*/i, '').replace(/^["']+|["']+$/g, '') || 'Untitled product';
+          const category = meta.category || (product && product.category) || '';
+          const previous = byId.get(id);
+          if (!previous || ts < previous.time) byId.set(id, { id, title, category, time: ts });
+        });
+        products.forEach((p) => {
+          const id = String(p.id);
+          if (byId.has(id)) return;
+          const ts = Number(p.createdAt);
+          if (!Number.isFinite(ts)) return;
+          byId.set(id, { id, title: p.title || 'Untitled product', category: p.category || '', time: ts });
+        });
+        return Array.from(byId.values()).sort((a, b) => b.time - a.time);
+      }
+
       function renderCharts() {
         if (typeof Chart === 'undefined') return;
         Chart.defaults.color = '#b3aac9';
         Chart.defaults.font.family = "'Sora', sans-serif";
         Chart.defaults.borderColor = 'rgba(255,255,255,0.06)';
+        const chartAnimation = window.matchMedia && window.matchMedia('(max-width: 768px), (prefers-reduced-motion: reduce)').matches
+          ? false
+          : { duration: 450 };
 
         const grid = { color: 'rgba(255,255,255,0.06)' };
 
-        const ctx1 = document.getElementById('clicksChart');
+        const addedRecords = productAddRecords();
+        const dayKeys = [];
+        const dayLabels = [];
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        for (let i = ACTIVITY_DAYS - 1; i >= 0; i--) {
+          const day = new Date(today);
+          day.setDate(today.getDate() - i);
+          dayKeys.push(localDayKey(day));
+          dayLabels.push(day.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }));
+        }
+        const perDay = {};
+        dayKeys.forEach((key) => { perDay[key] = 0; });
+        addedRecords.forEach((record) => {
+          const key = localDayKey(new Date(record.time));
+          if (Object.prototype.hasOwnProperty.call(perDay, key)) perDay[key]++;
+        });
+        const dailyAdded = dayKeys.map((key) => perDay[key]);
+        const addedTotal = dailyAdded.reduce((sum, value) => sum + value, 0);
+        const addedSub = document.getElementById('productsAddedSub');
+        if (addedSub) addedSub.textContent = `Last 14 days · ${addedTotal} added · live`;
+
+        const ctx1 = document.getElementById('productsAddedChart');
         if (ctx1) {
-          destroyChart('clicks');
-          const dayKeys = [];
-          const dayLabels = [];
-          const today = new Date();
-          today.setHours(0, 0, 0, 0);
-          for (let i = ACTIVITY_DAYS - 1; i >= 0; i--) {
-            const day = new Date(today);
-            day.setDate(today.getDate() - i);
-            dayKeys.push(localDayKey(day));
-            dayLabels.push(day.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }));
-          }
-          const perDay = {};
-          dayKeys.forEach((key) => { perDay[key] = 0; });
-          dbActivityRows.forEach((row) => {
-            const ts = Date.parse(row.created_at);
-            if (!Number.isFinite(ts)) return;
-            const key = localDayKey(new Date(ts));
-            if (Object.prototype.hasOwnProperty.call(perDay, key)) perDay[key]++;
-          });
-          const dailyActivity = dayKeys.map((key) => perDay[key]);
+          destroyChart('productsAdded');
           const g = ctx1.getContext('2d').createLinearGradient(0, 0, 0, 220);
-          g.addColorStop(0, 'rgba(167,139,250,0.35)');
-          g.addColorStop(1, 'rgba(167,139,250,0)');
-          chartInstances.clicks = new Chart(ctx1, {
-            type: 'line',
+          g.addColorStop(0, 'rgba(167,139,250,0.9)');
+          g.addColorStop(1, 'rgba(124,92,255,0.28)');
+          chartInstances.productsAdded = new Chart(ctx1, {
+            type: 'bar',
             data: {
               labels: dayLabels,
               datasets: [{
-                label: 'User activity', data: dailyActivity, borderColor: '#a78bfa', backgroundColor: g,
-                fill: true, tension: 0.4, borderWidth: 2.5,
-                pointRadius: 0, pointHoverRadius: 5, pointBackgroundColor: '#a78bfa'
+                label: 'Products added', data: dailyAdded, backgroundColor: g, hoverBackgroundColor: 'rgba(196,181,253,0.95)',
+                borderRadius: 7, borderSkipped: false, maxBarThickness: 24
               }]
             },
             options: {
-              responsive: true, maintainAspectRatio: false,
-              plugins: { legend: { display: false }, tooltip: { backgroundColor: '#14101f', borderColor: 'rgba(242,239,250,0.12)', borderWidth: 1, padding: 10, cornerRadius: 10 } },
+              animation: chartAnimation, responsive: true, maintainAspectRatio: false,
+              plugins: {
+                legend: { display: false },
+                tooltip: {
+                  backgroundColor: '#14101f', borderColor: 'rgba(242,239,250,0.12)', borderWidth: 1, padding: 10, cornerRadius: 10,
+                  callbacks: { label: (c) => `${c.parsed.y} product${c.parsed.y === 1 ? '' : 's'} added` }
+                },
+                emptyChartText: { text: addedTotal ? '' : 'No products added in the last 14 days' }
+              },
               scales: { x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: 7 } }, y: { grid, beginAtZero: true, ticks: { precision: 0 } } }
-            }
+            },
+            plugins: [emptyChartPlugin]
           });
         }
 
@@ -545,7 +603,7 @@
           destroyChart('category');
           const products = ADMIN.getProducts();
           const counts = {};
-          products.forEach(p => { counts[p.category] = (counts[p.category] || 0) + 1; });
+          products.forEach((p) => { const key = p.category || 'uncategorized'; counts[key] = (counts[key] || 0) + 1; });
           const labels = Object.keys(counts).map(k => (window.CATALOG.categories.find(c => c.slug === k) || {}).label || k);
           const values = Object.values(counts);
           const hues = [262, 250, 274, 240, 268, 284, 256, 290];
@@ -560,9 +618,23 @@
               }]
             },
             options: {
-              responsive: true, maintainAspectRatio: false, cutout: '62%',
-              plugins: { legend: { position: 'right', labels: { boxWidth: 10, boxHeight: 10, usePointStyle: true, pointStyle: 'circle', padding: 12, font: { size: 11 } } } }
-            }
+              animation: chartAnimation, responsive: true, maintainAspectRatio: false, cutout: '62%',
+              plugins: {
+                legend: { position: 'right', labels: { boxWidth: 10, boxHeight: 10, usePointStyle: true, pointStyle: 'circle', padding: 12, font: { size: 11 } } },
+                tooltip: {
+                  backgroundColor: '#14101f', borderColor: 'rgba(242,239,250,0.12)', borderWidth: 1, padding: 10, cornerRadius: 10,
+                  callbacks: {
+                    label(c) {
+                      const total = c.dataset.data.reduce((sum, value) => sum + value, 0);
+                      const pct = total ? Math.round((c.parsed / total) * 100) : 0;
+                      return ` ${c.label}: ${c.parsed} product${c.parsed === 1 ? '' : 's'} (${pct}%)`;
+                    }
+                  }
+                },
+                emptyChartText: { text: values.length ? '' : 'No products in catalog yet' }
+              }
+            },
+            plugins: [emptyChartPlugin]
           });
           const categoryChart = chartInstances.category;
           if (categoryChart) {
@@ -572,7 +644,8 @@
               if (activeArea.length) {
                 const index = activeArea[0].index;
                 const labelText = categoryChart.data.labels[index];
-                const slug = window.CATALOG.categories.find(c => c.label === labelText)?.slug;
+                const slug = window.CATALOG.categories.find(c => c.label === labelText)?.slug
+                  || Object.keys(counts).find((k) => ((window.CATALOG.categories.find(c => c.slug === k) || {}).label || k) === labelText);
                 if (slug) {
                   const catProducts = products.filter(p => p.category === slug);
                   const ids = new Set(catProducts.map(p => p.id));
@@ -580,46 +653,55 @@
                     (r.entity === 'product' && ids.has(String(r.entity_id))) ||
                     (r.entity === 'category' && String(r.entity_id) === slug)
                   ).length;
-                  window.UI.toast(`${labelText}: ${catProducts.length} products, ${actions} recent actions`, 'info');
+                  window.UI.toast(`${labelText}: ${catProducts.length} product${catProducts.length === 1 ? '' : 's'}, ${actions} recent action${actions === 1 ? '' : 's'}`, 'info');
                 }
               }
             };
           }
         }
 
-        const ctx3 = document.getElementById('topProductsChart');
+        const newProducts = addedRecords.slice(0, 5);
+        const newSub = document.getElementById('newProductsSub');
+        if (newSub) newSub.textContent = newProducts.length ? `Latest ${newProducts.length} · stock units · live` : 'Latest 5 added';
+        const ctx3 = document.getElementById('newProductsChart');
         if (ctx3) {
-          destroyChart('top');
-          const products = [...ADMIN.getProducts()].sort((a, b) => (b.reviews || 0) - (a.reviews || 0)).slice(0, 5);
-          const labelMap = products.map(p => p.title.length > 20 ? p.title.slice(0, 20) + '…' : p.title);
-          chartInstances.top = new Chart(ctx3, {
+          destroyChart('newProducts');
+          const products = newProducts;
+          const labelMap = products.map((p) => p.title.length > 20 ? p.title.slice(0, 20) + '...' : p.title);
+          chartInstances.newProducts = new Chart(ctx3, {
             type: 'bar',
             data: {
               labels: labelMap,
               datasets: [{
-                label: 'Reviews', data: products.map(p => p.reviews || 0),
+                label: 'Stock', data: products.map((p) => {
+                  const product = ADMIN.getProducts().find((item) => String(item.id) === p.id);
+                  return product ? (Number(product.stock) || 0) : 0;
+                }),
                 backgroundColor: products.map((_, i) => `hsl(${262 - i * 6} 72% ${66 - i * 4}% / .8)`),
-                borderRadius: 7, borderSkipped: false
+                hoverBackgroundColor: 'rgba(196,181,253,0.95)',
+                borderRadius: 7, borderSkipped: false, maxBarThickness: 22
               }]
             },
             options: {
-              responsive: true, maintainAspectRatio: false,
-              plugins: { legend: { display: false } },
-              scales: { x: { grid: { display: false } }, y: { grid, beginAtZero: true } }
-            }
-          });
-          const topChart = chartInstances.top;
-          if (topChart) {
-            topChart.eventHandler = function (e, x, y, label) {
-              const active = topChart.getDatasetAtEvent(e);
-              if (active.length) {
-                const index = active[0].index;
-                const product = products[index];
-                const affiliateUrl = product.affiliateUrl || 'https://example.com';
-                window.open(affiliateUrl, '_blank');
+              animation: chartAnimation, indexAxis: 'y', responsive: true, maintainAspectRatio: false,
+              plugins: {
+                legend: { display: false },
+                tooltip: {
+                  backgroundColor: '#14101f', borderColor: 'rgba(242,239,250,0.12)', borderWidth: 1, padding: 10, cornerRadius: 10,
+                  callbacks: {
+                    label: (c) => ` ${c.parsed.x} in stock`,
+                    afterLabel: (c) => ` Added ${new Date(newProducts[c.dataIndex].time).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`
+                  }
+                },
+                emptyChartText: { text: newProducts.length ? '' : 'No new products listed yet' }
+              },
+              scales: {
+                x: { grid, beginAtZero: true, ticks: { precision: 0 } },
+                y: { grid: { display: false }, ticks: { font: { size: 11 } } }
               }
-            };
-          }
+            },
+            plugins: [emptyChartPlugin]
+          });
         }
       }
 

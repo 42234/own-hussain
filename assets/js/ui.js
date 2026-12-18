@@ -7,6 +7,13 @@
   const escapeHTML = (value) => String(value == null ? '' : value).replace(/[&<>"']/g, (c) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   }[c]));
+  const prefersReduced = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const coarsePointer = !!(window.matchMedia && window.matchMedia('(hover: none), (pointer: coarse)').matches);
+  const networkInfo = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+  const lowPower = prefersReduced || coarsePointer
+    || !!(networkInfo && (networkInfo.saveData || /^(slow-2g|2g|3g)$/i.test(String(networkInfo.effectiveType || ''))))
+    || (Number(navigator.deviceMemory) > 0 && Number(navigator.deviceMemory) <= 4)
+    || (Number(navigator.hardwareConcurrency) > 0 && Number(navigator.hardwareConcurrency) <= 4);
 
   /* ---------- SVG icon set ---------- */
   const ICONS = {
@@ -102,7 +109,7 @@
     const hasPhoto = images.length > 0;
     const alt = String(p.title || '').replace(/"/g, '&quot;');
     const photo = hasPhoto
-      ? `<img class="pm-img" data-media="${images[0]}" alt="${alt}" loading="lazy">`
+      ? `<img class="pm-img" data-media="${images[0]}" alt="${alt}" loading="lazy" decoding="async">`
       : '';
     const videoBadge = p.video ? `<span class="pm-video-badge">${icon('play')} Video</span>` : '';
     return `<div class="product-media ${hasPhoto ? 'has-photo' : ''} ${extraClass}" style="--g1:${g1};--g2:${g2}">
@@ -217,7 +224,7 @@
         if (!p) return '';
         const images = Array.isArray(p.images) ? p.images.filter(Boolean) : [];
         const thumb = images.length
-          ? `<img class="cart-thumb-img" data-media="${images[0]}" alt="" loading="lazy">`
+          ? `<img class="cart-thumb-img" data-media="${images[0]}" alt="" loading="lazy" decoding="async">`
           : art(p.art);
         return `<div class="cart-item">
           <div class="cart-thumb${images.length ? ' has-photo' : ''}" style="--g1:${p.colors[0]};--g2:${p.colors[1]}">${thumb}</div>
@@ -364,6 +371,11 @@
     const dur = 1400;
     const start = performance.now();
     const decimals = (String(target).split('.')[1] || '').length;
+    if (lowPower) {
+      const finalValue = decimals ? target.toFixed(decimals) : Math.round(target).toLocaleString('en-US');
+      el.textContent = prefix + finalValue + suffix;
+      return;
+    }
     function tick(now) {
       const t = Math.min((now - start) / dur, 1);
       const eased = 1 - Math.pow(1 - t, 3);
@@ -392,10 +404,18 @@
       });
     };
     window.addEventListener('scroll', onScroll, { passive: true });
+    let measureRaf = 0;
+    const queueMeasure = () => {
+      if (measureRaf) return;
+      measureRaf = requestAnimationFrame(() => {
+        measureRaf = 0;
+        measure();
+        onScroll();
+      });
+    };
+    window.addEventListener('resize', queueMeasure, { passive: true });
     if ('ResizeObserver' in window) {
-      new ResizeObserver(() => { measure(); onScroll(); }).observe(document.body);
-    } else {
-      window.addEventListener('resize', () => { measure(); onScroll(); }, { passive: true });
+      new ResizeObserver(queueMeasure).observe(document.body);
     }
     measure();
     onScroll();
@@ -439,8 +459,7 @@
   }
 
   function initTilt() {
-    if (window.matchMedia('(pointer: coarse)').matches) return;
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (lowPower) return;
     const strength = 8;
     let raf = 0;
     let event = null;
@@ -469,6 +488,7 @@
   }
 
   function initRipple() {
+    if (lowPower) return;
     document.addEventListener('pointerdown', (e) => {
       const btn = e.target.closest('.btn, .add-btn, .category-card, .filter-chip');
       if (!btn) return;
@@ -500,7 +520,7 @@
 
   function initAmbient() {
     if (document.querySelector('.ambient-stage')) return;
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (lowPower) return;
     const stage = document.createElement('div');
     stage.className = 'ambient-stage';
     stage.setAttribute('aria-hidden', 'true');
@@ -513,6 +533,9 @@
     const track = bar && bar.querySelector('.marquee-track');
     if (!bar || !track) return;
     const updates = (window.CATALOG && window.CATALOG.getUpdates) ? window.CATALOG.getUpdates() : [];
+    const key = updates.map((u) => String(u.id || '') + ':' + String(u.text || '')).join('|');
+    if (key === announcementsKey) return;
+    announcementsKey = key;
     if (!updates.length) {
       bar.hidden = true;
       track.innerHTML = '';
@@ -526,6 +549,7 @@
 
   /* ---------- Branded page loader ---------- */
   let pageLoader = null;
+  let announcementsKey = null;
 
   function showLoader(message) {
     if (!pageLoader) {
@@ -611,7 +635,7 @@
       const g1 = p.colors ? p.colors[0] : '#7c5cff';
       const g2 = p.colors ? p.colors[1] : '#a78bfa';
       const thumb = images.length
-        ? `<span class="ss-thumb has-photo"><img data-media="${escapeHTML(images[0])}" alt="" loading="lazy"></span>`
+        ? `<span class="ss-thumb has-photo"><img data-media="${escapeHTML(images[0])}" alt="" loading="lazy" decoding="async"></span>`
         : `<span class="ss-thumb" style="--g1:${g1};--g2:${g2}">${art(p.art)}</span>`;
       return `<a class="ss-item${i === active ? ' is-active' : ''}" href="product.html?id=${encodeURIComponent(p.id)}" role="option" aria-selected="${i === active}" data-ss-index="${i}">
         ${thumb}
@@ -729,11 +753,7 @@
     });
   }
 
-  async function init() {
-    if (window.CATALOG && window.CATALOG.ready) {
-      try { await window.CATALOG.ready(); } catch (e) {}
-    }
-    renderAnnouncements();
+  function init() {
     initAmbient();
     initHeader();
     initReveal();
@@ -741,8 +761,17 @@
     initRipple();
     initCart();
     renderFooter();
+    renderAnnouncements();
     initSmartSearches();
     document.addEventListener('catalog:updated', () => {
+      renderAnnouncements();
+      renderFooter();
+      renderCart();
+    });
+    const ready = window.CATALOG && window.CATALOG.ready
+      ? Promise.resolve().then(() => window.CATALOG.ready()).catch(() => {})
+      : Promise.resolve();
+    ready.then(() => {
       renderAnnouncements();
       renderFooter();
       renderCart();

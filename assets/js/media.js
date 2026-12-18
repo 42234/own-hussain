@@ -276,6 +276,8 @@
     const id = el.getAttribute('data-media');
     if (!id) return Promise.resolve();
     el.dataset.mediaBound = '1';
+    delete el.dataset.mediaQueued;
+    if (el.tagName === 'IMG') el.decoding = 'async';
     return getURL(id).then((url) => {
       if (!url) { markMissing(el); return; }
       el.src = url;
@@ -286,11 +288,33 @@
     }).catch(() => { markMissing(el); });
   }
 
+  let lazyObserver = null;
+  function queueHydrate(nodes) {
+    if (!nodes.length) return Promise.resolve();
+    if (!('IntersectionObserver' in window)) return Promise.all(nodes.map(hydrateNode));
+    if (!lazyObserver) {
+      lazyObserver = new IntersectionObserver((entries) => {
+        entries.forEach((entry) => {
+          if (!entry.isIntersecting) return;
+          lazyObserver.unobserve(entry.target);
+          hydrateNode(entry.target);
+        });
+      }, { rootMargin: '300px 0px' });
+    }
+    nodes.forEach((node) => {
+      if (!node || node.dataset.mediaBound === '1' || node.dataset.mediaQueued === '1') return;
+      if (!node.isConnected) { hydrateNode(node); return; }
+      node.dataset.mediaQueued = '1';
+      lazyObserver.observe(node);
+    });
+    return Promise.resolve();
+  }
+
   function hydrate(root) {
     const scope = root && root.querySelectorAll ? root : document;
     const nodes = Array.from(scope.querySelectorAll('[data-media]'));
     if (scope.matches && scope.matches('[data-media]')) nodes.push(scope);
-    return Promise.all(nodes.map(hydrateNode));
+    return queueHydrate(nodes);
   }
 
   function collectMediaNodes(node, out) {
@@ -311,7 +335,7 @@
         scheduled = false;
         const batch = queue;
         queue = [];
-        batch.forEach(hydrateNode);
+        queueHydrate(batch);
       });
     });
     observer.observe(document.body, { childList: true, subtree: true });

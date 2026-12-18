@@ -1,0 +1,125 @@
+/* StylePoint performance layer - loaded last on every page */
+
+/* Global paint savings that keep the look but remove constant repainting. */
+.reveal,
+.product-card,
+.site-header::after {
+  will-change: auto;
+}
+.site-header::before,
+.site-header::after {
+  animation: none;
+}
+.ambient-stage .sheen {
+  mix-blend-mode: normal;
+  opacity: 0.22;
+}
+.marquee-track {
+  contain: layout paint;
+}
+
+/* Phones, tablets, touch devices, low-power devices and reduced-motion users. */
+@media (max-width: 768px), (hover: none) and (pointer: coarse), (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *, *::before, *::after {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+
+  /* Remove fixed/animated decorative layers */
+  .ambient-stage,
+  .hero-ring,
+  .pm-orb,
+  .pm-sheen {
+    display: none !important;
+  }
+  body::before {
+    animation: none !important;
+  }
+  body::after {
+    display: none !important;
+  }
+
+  /* Solid surfaces instead of blurred glass */
+  .site-header {
+    background: rgba(6, 5, 14, 0.96) !important;
+  }
+  .site-header::before {
+    display: none !important;
+  }
+  .site-header::after {
+    box-shadow: none !important;
+  }
+  .nav-overlay {
+    background: rgba(4, 3, 10, 0.82);
+  }
+  .nav-links {
+    background: #100b22;
+    box-shadow: 0 18px 50px -28px #000;
+  }
+
+  /* Stop infinite animations on touch / low-power devices */
+  .hero-card,
+  .float-chip,
+  .pm-art,
+  .hero-card-media .pm-art,
+  .gallery-main .pm-art,
+  .pill .dot,
+  .pd-stock .dot,
+  .profile-orbit-1,
+  .profile-orbit-2,
+  .auth-screen::before,
+  .auth-screen::after,
+  .live-dot,
+  .admin-main {
+    animation: none !important;
+  }
+  .pm-art,
+  .hero-card-media .pm-art,
+  .gallery-main .pm-art {
+    filter: none !important;
+  }
+  .scroll-progress {
+    box-shadow: none;
+  }
+
+  /* Skip reveal/scroll entrance effects to avoid animation jank while scrolling */
+  .reveal,
+  .reveal:not(.is-visible) {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+
+  /* Keep hover-only transforms off touch devices */
+  .product-card {
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  }
+  .product-card:hover,
+  .product-card:hover .pm-art,
+  .product-card:hover .pm-img,
+  .product-card:hover .pm-sheen {
+    transform: none;
+  }
+
+  .marquee-track {
+    animation-duration: 44s;
+  }
+
+  /* Lighter shadows for admin cards and modals */
+  .stat-card,
+  .panel,
+  .auth-card,
+  .admin-modal-card {
+    box-shadow: 0 18px 40px -30px rgba(0, 0, 0, 0.9);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .marquee-track {
+    animation: none !important;
+  }
+}

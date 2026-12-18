@@ -364,7 +364,8 @@
       features: Array.isArray(row.features) ? row.features : [],
       tags: Array.isArray(row.tags) ? row.tags : [],
       images: Array.isArray(row.images) ? row.images.filter(Boolean) : [],
-      video: row.video || null
+      video: row.video || null,
+      createdAt: row.created_at ? Date.parse(row.created_at) : null
     };
   }
 
@@ -491,6 +492,7 @@
   async function addProduct(product) {
     if (!product || !product.id) throw new Error('Product is missing an id.');
     const clean = JSON.parse(JSON.stringify(product));
+    if (!Number.isFinite(Number(clean.createdAt))) clean.createdAt = Date.now();
     if (SB) {
       await convertMediaRefs([clean]);
       await saveProductRow(toProductRow(clean), 'The product was not saved. Sign in as the admin and try again.');
@@ -1027,7 +1029,12 @@
 
   async function fetchCloud() {
     if (!SB) return;
-    const categoryRes = await SB.from('categories').select('*').order('created_at', { ascending: true });
+    const [categoryRes, updateRes, productRes, reviewRes] = await Promise.all([
+      SB.from('categories').select('*').order('created_at', { ascending: true }),
+      SB.from('announcements').select('*').order('position', { ascending: true }),
+      SB.from('products').select('*').order('created_at', { ascending: true }),
+      SB.from('reviews').select('*').order('created_at', { ascending: false })
+    ]);
     if (categoryRes.error) {
       if (isMissingRelation(categoryRes.error)) categoriesCloud = false;
       console.warn('Categories unavailable; using local categories', categoryRes.error);
@@ -1040,7 +1047,6 @@
       }));
       writeLS(LS_CATEGORIES, categoryCache);
     }
-    const updateRes = await SB.from('announcements').select('*').order('position', { ascending: true });
     if (updateRes.error) {
       if (isMissingRelation(updateRes.error)) updatesCloud = false;
       console.warn('Announcements unavailable; using local updates', updateRes.error);
@@ -1052,10 +1058,6 @@
       })).filter((u) => u.text);
       writeLS(LS_UPDATES, updateCache);
     }
-    const [productRes, reviewRes] = await Promise.all([
-      SB.from('products').select('*').order('created_at', { ascending: true }),
-      SB.from('reviews').select('*').order('created_at', { ascending: false })
-    ]);
     if (productRes.error) throw productRes.error;
     if (reviewRes.error) throw reviewRes.error;
     if (Array.isArray(productRes.data)) {
