@@ -19,6 +19,25 @@
     ['sparkles', 'Sparkles'], ['box', 'Box'], ['heart', 'Heart'], ['bolt', 'Bolt']
   ];
 
+  const LUCIDE_MAP = {
+    chart: 'layout-dashboard', box: 'package', tag: 'tag', sparkles: 'sparkles',
+    plus: 'plus', eye: 'store', arrow: 'log-out', close: 'x', check: 'check',
+    bolt: 'zap', trash: 'trash-2', video: 'video', image: 'image', download: 'download',
+    refresh: 'refresh-cw', search: 'search', menu: 'menu', bell: 'bell', lock: 'lock-keyhole',
+    user: 'user-round', star: 'star', heart: 'heart', shield: 'shield-check'
+  };
+
+  function lucideIcon(name, cls = '') {
+    const iconName = LUCIDE_MAP[name] || name || 'sparkles';
+    return `<i data-lucide="${iconName}" class="ico ${cls}" aria-hidden="true"></i>`;
+  }
+
+  function refreshIcons() {
+    if (window.lucide && typeof window.lucide.createIcons === 'function') {
+      try { window.lucide.createIcons(); } catch (e) {}
+    }
+  }
+
   const $ = (sel, ctx = document) => ctx.querySelector(sel);
   const currentPage = () => {
     const file = location.pathname.split('/').pop() || '';
@@ -63,12 +82,12 @@
         <span class="admin-brand-text"><strong>StylePoint</strong><small>Console</small></span>
       </a>
       <nav class="admin-nav" aria-label="Admin navigation">
-        ${NAV.map(n => `<a class="admin-nav-link ${n.href === page ? 'is-active' : ''}" href="${n.href}">${window.UI.icon(n.icon)}<span>${n.label}</span></a>`).join('')}
-        <button class="admin-nav-link admin-nav-create" type="button" id="quickCategoryBtn">${window.UI.icon('plus')}<span>Create category</span></button>
+        ${NAV.map(n => `<a class="admin-nav-link ${n.href === page ? 'is-active' : ''}" href="${n.href}">${lucideIcon(n.icon)}<span>${n.label}</span></a>`).join('')}
+        <button class="admin-nav-link admin-nav-create" type="button" id="quickCategoryBtn">${lucideIcon('plus')}<span>Create category</span></button>
       </nav>
       <div class="admin-sidebar-foot">
-        <a class="admin-nav-link" href="index.html">${window.UI.icon('eye')}<span>View store</span></a>
-        <button class="admin-nav-link" type="button" id="signOutBtn">${window.UI.icon('arrow')}<span>Sign out</span></button>
+        <a class="admin-nav-link" href="index.html">${lucideIcon('eye')}<span>View store</span></a>
+        <button class="admin-nav-link" type="button" id="signOutBtn">${lucideIcon('arrow')}<span>Sign out</span></button>
       </div>`;
     const out = $('#signOutBtn', sidebar);
     if (out) out.addEventListener('click', signOut);
@@ -82,6 +101,7 @@
       }
       openCategoryModal();
     });
+    refreshIcons();
   }
 
   let categoryModalBound = false;
@@ -101,8 +121,8 @@
         <div class="admin-modal-backdrop" data-modal-close></div>
         <div class="admin-modal-card" role="dialog" aria-modal="true" aria-labelledby="quickCatTitle">
           <div class="admin-modal-head">
-            <span class="panel-title" id="quickCatTitle"><span class="pt-ico">${window.UI.icon('plus')}</span> New category</span>
-            <button class="admin-modal-close" type="button" data-modal-close aria-label="Close">${window.UI.icon('close')}</button>
+            <span class="panel-title" id="quickCatTitle"><span class="pt-ico">${lucideIcon('plus')}</span> New category</span>
+            <button class="admin-modal-close" type="button" data-modal-close aria-label="Close">${lucideIcon('close')}</button>
           </div>
           <form id="quickCategoryForm" novalidate>
             <div class="field">
@@ -141,6 +161,7 @@
       iconSelect.value = 'tag';
     }
     modal.classList.add('is-open');
+    refreshIcons();
     const nameInput = modal.querySelector('#quickCatLabel');
     if (nameInput) setTimeout(() => nameInput.focus(), 40);
   }
@@ -225,6 +246,7 @@
       try { window.ADMIN_PAGE.init(); } catch (err) { console.error(err); }
     }
     renderNotifications();
+    refreshIcons();
     consumeFlash();
   }
 
@@ -325,9 +347,10 @@
     }
     panelList.innerHTML = list.map((n) => `
       <li class="admin-notify-item">
-        <span class="ni-icon">${window.UI.icon(n.type === 'success' ? 'check' : 'bolt')}</span>
+        <span class="ni-icon">${lucideIcon(n.type === 'success' ? 'check' : 'bolt')}</span>
         <div><p>${escapeHtml(n.message)}</p><time>${timeAgo(n.time)}</time></div>
       </li>`).join('');
+    refreshIcons();
   }
 
   function closeNotifications() {
@@ -473,13 +496,14 @@
   window.ADMIN = {
     CAT_COLORS, CATEGORY_ICONS, NAV, getProducts, setFlash, consumeFlash, notify,
     showAuth, showDashboard, signOut, download, currentPage,
-    openCategoryModal, closeCategoryModal
+    openCategoryModal, closeCategoryModal, icon: lucideIcon, refreshIcons
   };
 
   document.addEventListener('DOMContentLoaded', () => {
     bindShell();
     bindNotifications();
     initAuth();
+    refreshIcons();
 
     setTimeout(async () => {
       if (window.SB) {

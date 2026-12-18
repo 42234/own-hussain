@@ -25,6 +25,32 @@
     }
   }
 
+  function isTransientError(error) {
+    if (!error) return false;
+    const message = String(error.message || error || '');
+    const code = String(error.statusCode || error.code || '');
+    return /failed to fetch|networkerror|network request failed|load failed|fetch failed|aborted|timed out|timeout/i.test(message) || code === '0';
+  }
+
+  function wait(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  async function retryTransient(operation, attempts) {
+    const tries = attempts || 2;
+    let lastError;
+    for (let i = 0; i < tries; i++) {
+      try {
+        return await operation();
+      } catch (err) {
+        lastError = err;
+        if (!isTransientError(err) || i === tries - 1) throw err;
+        await wait(350 * (i + 1));
+      }
+    }
+    throw lastError;
+  }
+
   function safeName(name) {
     const cleaned = String(name || 'file').toLowerCase()
       .replace(/[^a-z0-9._-]+/g, '-')
@@ -76,10 +102,10 @@
     const accessToken = await adminAccessToken();
     if (!accessToken) throw new Error('No admin session');
 
-    const authRes = await fetchWithTimeout('/api/imagekit-auth', {
+    const authRes = await retryTransient(() => fetchWithTimeout('/api/imagekit-auth', {
       method: 'POST',
       headers: { Authorization: `Bearer ${accessToken}` }
-    }, 15000);
+    }, 15000), 2);
     if (!authRes.ok) throw new Error('ImageKit auth unavailable');
     const auth = await authRes.json();
 
@@ -96,10 +122,10 @@
     form.append('folder', kind === 'video' ? '/products/videos' : '/products/images');
     form.append('useUniqueFileName', 'true');
 
-    const uploadRes = await fetchWithTimeout('https://upload.imagekit.io/api/v1/files/upload', {
+    const uploadRes = await retryTransient(() => fetchWithTimeout('https://upload.imagekit.io/api/v1/files/upload', {
       method: 'POST',
       body: form
-    }, kind === 'video' ? 300000 : 60000);
+    }, kind === 'video' ? 300000 : 60000), 2);
     if (!uploadRes.ok) throw new Error('ImageKit upload failed');
     const data = await uploadRes.json();
     if (!data.url) throw new Error('ImageKit returned no URL');
@@ -124,12 +150,20 @@
     if (!/\.[a-z0-9]+$/i.test(base)) base += '.' + extensionFor(file);
     const path = `${folder}/${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}-${base}`;
     const contentType = mimeFor(file);
-    const { error } = await SB.storage.from(bucket).upload(path, file, {
-      cacheControl: '31536000',
-      contentType: contentType || undefined,
-      upsert: false
-    });
-    if (error) throw error;
+    let uploadError = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const { error } = await SB.storage.from(bucket).upload(path, file, {
+        cacheControl: '31536000',
+        contentType: contentType || undefined,
+        upsert: false
+      });
+      if (!error) { uploadError = null; break; }
+      if (/already exists|duplicate/i.test(String(error.message || ''))) { uploadError = null; break; }
+      uploadError = error;
+      if (!isTransientError(error) || attempt === 2) break;
+      await wait(400 * (attempt + 1));
+    }
+    if (uploadError) throw uploadError;
     const { data } = SB.storage.from(bucket).getPublicUrl(path);
     return data.publicUrl;
   }

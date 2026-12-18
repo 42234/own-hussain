@@ -11,6 +11,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">
   <title>StylePoint — Products</title>
   <link rel="stylesheet" href="assets/css/style.css">
+  <link rel="stylesheet" href="assets/css/admin-premium.css">
 </head>
 <body>
   <div class="scroll-progress" id="scrollProgress"></div>
@@ -43,7 +44,7 @@
         <button class="btn btn-primary btn-block btn-lg" type="submit" id="signInBtn">Sign in</button>
       </form>
       <div class="auth-hint">
-        Secure admin access via Supabase Auth
+        <i data-lucide="shield-check" class="ico" aria-hidden="true"></i> Secure admin access via Supabase Auth
       </div>
     </div>
   </div>
@@ -57,7 +58,7 @@
       <header class="admin-topbar">
         <div class="admin-topbar-inner">
           <button class="admin-menu-btn" type="button" data-admin-toggle aria-label="Toggle menu" aria-expanded="false">
-            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+            <i data-lucide="menu" class="ico" aria-hidden="true"></i>
           </button>
           <a class="admin-topbar-brand" href="admin.html" aria-label="StylePoint admin console">
             <span class="brand-mark">S</span>
@@ -70,16 +71,16 @@
           </nav>
           <div class="admin-topbar-actions">
             <a class="admin-quick-action" href="admin-publish.html" aria-label="Add a new product">
-              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+              <i data-lucide="plus" class="ico" aria-hidden="true"></i>
               <span>New product</span>
             </a>
             <a class="admin-topbar-store" href="index.html">
-              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l1-5h16l1 5"/><path d="M4 9v10a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V9"/><path d="M9 13h6"/></svg>
+              <i data-lucide="store" class="ico" aria-hidden="true"></i>
               <span>View store</span>
             </a>
             <div class="admin-notify">
               <button class="admin-notify-btn" type="button" id="adminNotifyBtn" aria-label="Notifications" aria-expanded="false">
-                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
+                <i data-lucide="bell" class="ico" aria-hidden="true"></i>
                 <span class="admin-notify-badge" id="adminNotifyBadge" hidden>0</span>
               </button>
               <div class="admin-notify-panel" id="adminNotifyPanel" hidden>
@@ -103,7 +104,7 @@
             <p>Review, edit or remove the items in your store.</p>
           </div>
           <a class="btn btn-primary" href="admin-publish.html">
-            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+            <i data-lucide="plus" class="ico" aria-hidden="true"></i>
             Publish product
           </a>
         </div>
@@ -111,7 +112,7 @@
         <div class="panel reveal">
           <div class="panel-head">
             <span class="panel-title">
-              <span class="pt-ico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10"/></svg></span>
+              <span class="pt-ico"><i data-lucide="package" class="ico" aria-hidden="true"></i></span>
               Product management
             </span>
             <span class="panel-sub" id="tableCount"></span>
@@ -119,7 +120,7 @@
 
           <div class="toolbar" style="margin-bottom:16px">
             <div class="search-box">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+              <i data-lucide="search" class="ico" aria-hidden="true"></i>
               <input class="search-input" id="productSearch" type="search" placeholder="Search by name or category...">
             </div>
           </div>
@@ -149,7 +150,7 @@
     <div class="admin-modal-backdrop" data-preview-close></div>
     <div class="admin-modal-card product-preview-card" role="dialog" aria-modal="true" aria-labelledby="previewTitle">
       <button class="product-preview-close" type="button" data-preview-close aria-label="Close preview">
-        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        <i data-lucide="x" class="ico" aria-hidden="true"></i>
       </button>
       <div class="product-preview-content" id="previewContent"></div>
     </div>
@@ -160,6 +161,7 @@
   <script src="assets/js/data.js"></script>
   <script src="assets/js/media.js"></script>
   <script src="assets/js/ui.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/lucide@0.468.0/dist/umd/lucide.min.js"></script>
   <script src="assets/js/admin.js"></script>
   <script>
     (function () {

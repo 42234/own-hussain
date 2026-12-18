@@ -258,6 +258,42 @@
     return code === 'PGRST205' || code === '42P01' || /could not find the table|does not exist/i.test(message);
   }
 
+  function isNetworkFailure(error) {
+    if (!error) return false;
+    const message = String(error.message || error || '');
+    return /failed to fetch|networkerror|network request failed|load failed|fetch failed|aborted|timed out|timeout/i.test(message);
+  }
+
+  function wait(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  async function retryNetwork(operation, attempts) {
+    const tries = attempts || 3;
+    let lastError;
+    for (let i = 0; i < tries; i++) {
+      try {
+        return await operation();
+      } catch (err) {
+        lastError = err;
+        if (!isNetworkFailure(err) || i === tries - 1) throw err;
+        await wait(400 * (i + 1));
+      }
+    }
+    throw lastError;
+  }
+
+  async function saveProductRow(row, missingMessage) {
+    return retryNetwork(async () => {
+      const { data, error } = await SB.from('products')
+        .upsert(row, { onConflict: 'id' })
+        .select('id');
+      if (error) throw error;
+      if (!data || !data.length) throw new Error(missingMessage);
+      return data;
+    });
+  }
+
   let activityWarned = false;
   async function logActivity(event, entity, entityId, label, meta) {
     if (!SB || !event) return;
@@ -457,11 +493,7 @@
     const clean = JSON.parse(JSON.stringify(product));
     if (SB) {
       await convertMediaRefs([clean]);
-      const { data, error } = await SB.from('products')
-        .upsert(toProductRow(clean), { onConflict: 'id' })
-        .select('id');
-      if (error) throw error;
-      if (!data || !data.length) throw new Error('The product was not saved. Sign in as the admin and try again.');
+      await saveProductRow(toProductRow(clean), 'The product was not saved. Sign in as the admin and try again.');
     }
     const next = [clean].concat(getProducts().filter(p => p.id !== clean.id));
     productCache = next;
@@ -478,11 +510,7 @@
     const clean = JSON.parse(JSON.stringify({ ...existing, ...product }));
     if (SB) {
       await convertMediaRefs([clean]);
-      const { data, error } = await SB.from('products')
-        .upsert(toProductRow(clean), { onConflict: 'id' })
-        .select('id');
-      if (error) throw error;
-      if (!data || !data.length) throw new Error('The product was not updated. Sign in as the admin and try again.');
+      await saveProductRow(toProductRow(clean), 'The product was not updated. Sign in as the admin and try again.');
     }
     const next = current.map(p => p.id === clean.id ? clean : p);
     productCache = next;
@@ -497,17 +525,20 @@
     const targetProduct = current.find(p => p.id === target);
     if (!targetProduct) throw new Error('Product not found.');
     if (SB) {
-      const { data, error } = await SB.from('products')
-        .delete()
-        .eq('id', target)
-        .select('id');
-      if (error) throw error;
-      if (!data || !data.length) {
-        const check = await SB.from('products').select('id').eq('id', target).maybeSingle();
-        if (!check.error && check.data) {
-          throw new Error('The product was not deleted. Sign in as the admin and try again.');
+      await retryNetwork(async () => {
+        const { data, error } = await SB.from('products')
+          .delete()
+          .eq('id', target)
+          .select('id');
+        if (error) throw error;
+        if (!data || !data.length) {
+          const check = await SB.from('products').select('id').eq('id', target).maybeSingle();
+          if (check.error && isNetworkFailure(check.error)) throw check.error;
+          if (!check.error && check.data) {
+            throw new Error('The product was not deleted. Sign in as the admin and try again.');
+          }
         }
-      }
+      });
     }
     const next = current.filter(p => p.id !== target);
     productCache = next;
