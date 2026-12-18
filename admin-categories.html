@@ -245,10 +245,10 @@
         tbody.innerHTML = cats.map((c) => {
           const used = products.filter(p => p.category === c.slug).length;
           return `<tr>
-            <td><div class="table-title"><span class="table-thumb" style="--g1:#7c5cff;--g2:#a78bfa">${UI.icon(c.icon || 'tag')}</span><span>${esc(c.label)}</span></div></td>
-            <td><code>${esc(c.slug)}</code></td>
-            <td>${used}</td>
-            <td><div class="row-actions"><button class="mini-btn" type="button" data-edit-cat="${esc(c.slug)}">Edit</button><button class="mini-btn danger" type="button" data-delete-cat="${esc(c.slug)}">Delete</button></div></td>
+            <td data-label="Category"><div class="table-title"><span class="table-thumb" style="--g1:#7c5cff;--g2:#a78bfa">${UI.icon(c.icon || 'tag')}</span><span>${esc(c.label)}</span></div></td>
+            <td data-label="Slug"><span class="cell-value"><code>${esc(c.slug)}</code></span></td>
+            <td data-label="Products"><span class="cell-value">${used}</span></td>
+            <td data-label="Actions"><div class="cell-value row-actions"><button class="mini-btn" type="button" data-edit-cat="${esc(c.slug)}">Edit</button><button class="mini-btn danger" type="button" data-delete-cat="${esc(c.slug)}">Delete</button></div></td>
           </tr>`;
         }).join('');
       }
