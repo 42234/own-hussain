@@ -215,11 +215,6 @@
     if (window.CATALOG && window.CATALOG.ready) {
       try { await window.CATALOG.ready(); } catch (e) {}
     }
-    let migrated = false;
-    if (window.SB && window.CATALOG && window.CATALOG.migrateIfEmpty) {
-      try { migrated = await window.CATALOG.migrateIfEmpty(); } catch (e) { console.warn(e); }
-    }
-
     injectSidebar();
     const name = sessionStorage.getItem(SESSION_KEY) || 'Admin';
     const nameEl = $('#adminNameDisplay');
@@ -229,7 +224,6 @@
     if (window.ADMIN_PAGE && typeof window.ADMIN_PAGE.init === 'function') {
       try { window.ADMIN_PAGE.init(); } catch (err) { console.error(err); }
     }
-    if (migrated && window.UI) window.UI.toast('Catalog synced to the cloud.', 'success');
     renderNotifications();
     consumeFlash();
   }

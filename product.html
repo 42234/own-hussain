@@ -181,6 +181,10 @@
       const params = new URLSearchParams(location.search);
       const id = params.get('id') || 'p1';
       const product = window.CATALOG.getProduct(id) || window.CATALOG.getProducts()[0];
+      if (!product) {
+        location.href = 'category.html';
+        return;
+      }
       if (product && id !== product.id) {
         try { history.replaceState(null, '', location.pathname + '?id=' + encodeURIComponent(product.id)); } catch (err) {}
       }

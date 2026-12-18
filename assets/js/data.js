@@ -239,7 +239,8 @@
 
   function localProducts() {
     const saved = readLS(LS_PRODUCTS);
-    return Array.isArray(saved) && saved.length ? saved : PRODUCTS;
+    if (Array.isArray(saved)) return saved;
+    return hasCloud ? [] : PRODUCTS;
   }
 
   function localReviews() {
@@ -291,7 +292,7 @@
         icon: String(c.icon || 'tag')
       }));
     }
-    return DEFAULT_CATEGORIES.slice();
+    return hasCloud ? [] : DEFAULT_CATEGORIES.slice();
   }
 
   function getCategories() {
@@ -574,6 +575,31 @@
     }
   }
 
+  async function updateCategoryCloud(row) {
+    if (!SB || !categoriesCloud) return false;
+    try {
+      const { data, error } = await SB.from('categories')
+        .update({ label: row.label, icon: row.icon })
+        .eq('slug', row.slug)
+        .select('slug');
+      if (error) throw error;
+      if (!data || !data.length) {
+        const check = await SB.from('categories').select('slug').eq('slug', row.slug).maybeSingle();
+        if (check.error) throw check.error;
+        if (!check.data) return upsertCategoryCloud(row);
+        throw new Error('The category was not updated. Sign in as the admin and try again.');
+      }
+      return true;
+    } catch (err) {
+      if (isMissingRelation(err)) {
+        categoriesCloud = false;
+        console.warn('Categories table missing; storing categories locally.', err);
+        return false;
+      }
+      throw err;
+    }
+  }
+
   async function addCategory(input) {
     const label = String((input && input.label) || '').trim();
     const slug = slugify((input && input.slug) || label);
@@ -602,7 +628,7 @@
     if (!label) throw new Error('Category name is required.');
     const icon = String((input && input.icon) || existing.icon || 'tag') || 'tag';
     const updated = { slug: target, label, icon };
-    const savedToCloud = await upsertCategoryCloud(updated);
+    const savedToCloud = await updateCategoryCloud(updated);
     const next = current.map(c => c.slug === target ? updated : c);
     categoryCache = next;
     writeLS(LS_CATEGORIES, next);
@@ -631,9 +657,18 @@
     const current = getCategories();
     const targetCategory = current.find(c => c.slug === target);
     if (!targetCategory) throw new Error('Category not found.');
-    const used = getProducts().filter(p => p.category === target).length;
-    if (used) {
-      throw new Error(`Move or delete ${used} product${used === 1 ? '' : 's'} in this category first.`);
+    const products = getProducts();
+    const affected = products.filter(p => p.category === target);
+    const remaining = current.filter(c => c.slug !== target);
+    const fallback = remaining[0] || null;
+    const fallbackSlug = fallback ? fallback.slug : '';
+    const fallbackLabel = fallback ? fallback.label : 'Uncategorized';
+    if (affected.length && SB && categoriesCloud) {
+      const { error } = await SB.from('products')
+        .update({ category: fallbackSlug, category_label: fallbackLabel })
+        .eq('category', target)
+        .select('id');
+      if (error) throw new Error('Could not move the products in this category. Please try again.');
     }
     if (SB && categoriesCloud) {
       try {
@@ -656,10 +691,17 @@
         }
       }
     }
-    const next = current.filter(c => c.slug !== target);
+    if (affected.length) {
+      const moved = products.map(p => p.category === target
+        ? { ...p, category: fallbackSlug, categoryLabel: fallbackLabel }
+        : p);
+      productCache = moved;
+      writeLS(LS_PRODUCTS, moved);
+    }
+    const next = remaining;
     categoryCache = next;
     writeLS(LS_CATEGORIES, next);
-    await logActivity('category_deleted', 'category', target, `Deleted category “${targetCategory.label}”`, { slug: target });
+    await logActivity('category_deleted', 'category', target, `Deleted category “${targetCategory.label}”`, { slug: target, movedProducts: affected.length });
     return true;
   }
 
@@ -674,7 +716,7 @@
         return { id: String((u && u.id) || 'u' + (i + 1)), text: String((u && u.text) || '').trim() };
       }).filter(u => u.text);
     }
-    return DEFAULT_UPDATES.map(u => ({ ...u }));
+    return hasCloud ? [] : DEFAULT_UPDATES.map(u => ({ ...u }));
   }
 
   function getUpdates() {

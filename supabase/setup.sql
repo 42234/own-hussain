@@ -93,6 +93,24 @@ create table if not exists public.activity_log (
 create index if not exists activity_log_created_at_idx on public.activity_log(created_at desc);
 create index if not exists activity_log_event_idx on public.activity_log(event);
 
+-- Affiliate clicks tracking -----------------------------------
+create table if not exists public.affiliate_clicks (
+  id text primary key default gen_random_uuid(),
+  category_slug text not null references public.categories(slug) on delete cascade,
+  count integer not null default 1,
+  created_at timestamptz not null default now()
+);
+create index if not exists affiliate_clicks_category_idx on public.affiliate_clicks(category_slug);
+
+-- Chat messages (affiliate channel) ---------------------------
+create table if not exists public.chat_messages (
+  id text primary key default gen_random_uuid(),
+  message text not null,
+  user_email text,
+  created_at timestamptz not null default now()
+);
+create index if not exists chat_messages_created_idx on public.chat_messages(created_at desc);
+
 -- Admin check -------------------------------------------------
 -- Keep this email in sync with the ADMIN_EMAIL Vercel env var.
 create or replace function public.is_admin()
@@ -113,6 +131,8 @@ alter table public.announcements enable row level security;
 alter table public.reviews enable row level security;
 alter table public.review_likes enable row level security;
 alter table public.activity_log enable row level security;
+alter table public.affiliate_clicks enable row level security;
+alter table public.chat_messages enable row level security;
 
 drop policy if exists "products read" on public.products;
 create policy "products read" on public.products for select using (true);
@@ -194,6 +214,10 @@ grant insert, update, delete on public.reviews to authenticated;
 grant insert on public.activity_log to anon, authenticated;
 grant select, delete on public.activity_log to authenticated;
 grant select on public.review_likes to anon, authenticated;
+grant select on public.affiliate_clicks to anon, authenticated;
+grant insert, update, delete on public.affiliate_clicks to authenticated;
+grant select on public.chat_messages to anon, authenticated;
+grant insert, update, delete on public.chat_messages to authenticated;
 
 -- Atomic like toggle -----------------------------------------
 create or replace function public.toggle_review_like(p_review_id text, p_client_id text)
@@ -292,24 +316,6 @@ from (values
   ('clothing', 'Clothing', 'clothing')
 ) as v(slug, label, icon)
 where not exists (select 1 from public.categories);
-
--- Affiliate clicks tracking -------------------------------------------------
-create table if not exists public.affiliate_clicks (
-  id text primary key default gen_random_uuid(),
-  category_slug text not null references public.categories(slug) on delete cascade,
-  count integer not null default 1,
-  created_at timestamptz not null default now()
-);
-create index if not exists affiliate_clicks_category_idx on public.affiliate_clicks(category_slug);
-
--- Chat messages (affiliate channel) -----------------------------------------
-create table if not exists public.chat_messages (
-  id text primary key default gen_random_uuid(),
-  message text not null,
-  user_email text,
-  created_at timestamptz not null default now()
-);
-create index if not exists chat_messages_created_idx on public.chat_messages(created_at desc);
 
 -- Seed default categories (only when the table is empty) ------
 insert into public.announcements (id, message, position)

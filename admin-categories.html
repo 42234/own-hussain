@@ -132,7 +132,7 @@
                 <select class="input" id="catIcon"></select>
               </div>
               <div class="field full">
-                <span class="field-hint">Categories that still contain products cannot be deleted. Move or delete those products first.</span>
+                <span class="field-hint">Deleting a category moves any products in it to another category.</span>
               </div>
             </div>
             <div class="form-actions">
@@ -242,12 +242,11 @@
 
         tbody.innerHTML = cats.map((c) => {
           const used = products.filter(p => p.category === c.slug).length;
-          const disabled = used ? ' disabled title="Move or delete products in this category first"' : '';
           return `<tr>
             <td><div class="table-title"><span class="table-thumb" style="--g1:#7c5cff;--g2:#a78bfa">${UI.icon(c.icon || 'tag')}</span><span>${esc(c.label)}</span></div></td>
             <td><code>${esc(c.slug)}</code></td>
             <td>${used}</td>
-            <td><div class="row-actions"><button class="mini-btn" type="button" data-edit-cat="${esc(c.slug)}">Edit</button><button class="mini-btn danger" type="button" data-delete-cat="${esc(c.slug)}"${disabled}>Delete</button></div></td>
+            <td><div class="row-actions"><button class="mini-btn" type="button" data-edit-cat="${esc(c.slug)}">Edit</button><button class="mini-btn danger" type="button" data-delete-cat="${esc(c.slug)}">Delete</button></div></td>
           </tr>`;
         }).join('');
       }
@@ -288,7 +287,9 @@
       async function removeCategory(slug) {
         const cat = window.CATALOG.getCategories().find(c => c.slug === slug);
         if (!cat) return;
-        if (!confirm(`Delete the “${cat.label}” category? This cannot be undone.`)) return;
+        const used = window.CATALOG.getProducts().filter(p => p.category === slug).length;
+        const moveNote = used ? ` ${used} product${used === 1 ? '' : 's'} in it will be moved to another category.` : '';
+        if (!confirm(`Delete the “${cat.label}” category? This cannot be undone.${moveNote}`)) return;
         try {
           await window.CATALOG.deleteCategory(slug);
           UI.toast(`“${cat.label}” deleted.`, 'success');
@@ -315,7 +316,7 @@
               return;
             }
             const btn = e.target.closest('[data-delete-cat]');
-            if (btn && !btn.disabled) removeCategory(btn.getAttribute('data-delete-cat'));
+            if (btn) removeCategory(btn.getAttribute('data-delete-cat'));
           });
           renderTable();
           window.addEventListener('catalog:categories-changed', renderTable);
